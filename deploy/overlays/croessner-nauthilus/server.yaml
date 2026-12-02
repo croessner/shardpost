@@ -276,7 +276,7 @@ mcp:
   oauth:
     resource: "https://mail.roessner-net.de/mcp"
     issuer: "https://login.authserv.me"
-    static_clients: ["rns-support-cli"]
+    static_clients: ["rns-support-cli", "lm-studio-shardpost"]
     introspect_client_id: "shardpost-mcp"
     introspect_client_secret_file: "/secrets/mcp-introspection/client-secret"
   principals:
