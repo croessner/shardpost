@@ -134,7 +134,13 @@ type JMAPSubmission struct {
 	// by default), so the relay's policies and rate limits see it. Turn it
 	// off for a relay that relays by ShardPost's own address (mynetworks):
 	// with ADDR the session would no longer come from there.
-	XClientAddr  bool   `mapstructure:"xclient_addr" env:"JMAP_SUBMISSION_XCLIENT_ADDR"`
+	XClientAddr bool `mapstructure:"xclient_addr" env:"JMAP_SUBMISSION_XCLIENT_ADDR"`
+	// Delegate, with xclient on, names the user as the PLAIN
+	// authorization identity of a login with User and Password instead
+	// of XCLIENT LOGIN, for a relay that takes no XCLIENT LOGIN, such as
+	// SwitchPost with smtpd.auth_proxy_accounts. XCLIENT then carries
+	// only ADDR (with xclient_addr), which the relay has to offer.
+	Delegate     bool   `mapstructure:"delegate" env:"JMAP_SUBMISSION_DELEGATE"`
 	User         string `mapstructure:"user" env:"JMAP_SUBMISSION_USER"`
 	Password     string `mapstructure:"password" env:"JMAP_SUBMISSION_PASSWORD" secret:"true"`
 	PasswordFile string `mapstructure:"password_file" env:"JMAP_SUBMISSION_PASSWORD_FILE"`
@@ -210,6 +216,10 @@ func (s JMAPSubmission) Validate() error {
 
 	if !s.XClient && !s.CheckSender {
 		return fmt.Errorf("jmap.submission: with xclient off, check_sender has to be on")
+	}
+
+	if s.Delegate && (!s.XClient || s.User == "") {
+		return fmt.Errorf("jmap.submission: delegate needs xclient on and the service account in user")
 	}
 
 	if s.Delayed.MaxPartitions > s.Delayed.Partitions {

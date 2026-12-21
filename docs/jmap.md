@@ -2182,6 +2182,22 @@ than ShardPost. Turn it off only for a relay that relays by ShardPost's
 own address (`mynetworks`): with `ADDR` the session would no longer come
 from there.
 
+A relay that takes no `XCLIENT LOGIN`, such as SwitchPost, is told the
+user differently. With `jmap.submission.delegate: true` ShardPost logs
+in as its own service account (`user`, `password` or `password_file`)
+and names the user as the PLAIN authorization identity
+([RFC 4616](https://www.rfc-editor.org/rfc/rfc4616#section-2)); the
+relay checks that this account may act for the user and then applies
+the user's own sender and policy rules. `XCLIENT` then carries only
+`ADDR` (with `xclient_addr`), before the login, so the relay has to
+offer `XCLIENT ADDR` to ShardPost's addresses; without `xclient_addr`
+no XCLIENT is sent. `delegate` needs `xclient` on and `user` set. The
+SwitchPost side lists the account in `smtpd.auth_proxy_accounts`, the
+users' domains in `smtpd.auth_proxy_domains` and, for the address,
+ShardPost in `smtpd.xclient.smtpd.trusted_peers` with the attribute
+`ADDR`. The authorization identity is the account name ShardPost knows
+the user by; the relay must accept it in that form.
+
 How the JMAP client logged in does not reach the relay: ShardPost
 checks Basic credentials and Bearer tokens alike against the
 authentication backend, and the relay learns the account from

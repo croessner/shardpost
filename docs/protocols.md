@@ -667,7 +667,7 @@ directly to the internet.
 |---|---|---|
 | Sieve `redirect`, `vacation`, `enotify` mailto, `reject` MDN | ⚙ | `smtp.addr`. Without it, redirects keep the message, vacation and notify are skipped, and `reject` becomes a protocol-level rejection. |
 | IMAPSieve `redirect` and `notify` | ⚙ | Same relay. |
-| JMAP EmailSubmission | ⚙ | Separate `jmap.submission.*` relay. By default it names the user with Postfix `XCLIENT LOGIN=…` (`jmap.submission.xclient`; `xclient_addr` adds `ADDR=`) instead of `AUTH`. With `xclient: false` it logs in with `jmap.submission.user`/`password`, and the sender check (`check_sender`) is mandatory. |
+| JMAP EmailSubmission | ⚙ | Separate `jmap.submission.*` relay. By default it names the user with Postfix `XCLIENT LOGIN=…` (`jmap.submission.xclient`; `xclient_addr` adds `ADDR=`) instead of `AUTH`. With `delegate: true` it logs in as its service account and names the user as the PLAIN authorization identity, for relays without `XCLIENT LOGIN` such as SwitchPost; `XCLIENT` then carries only `ADDR`. With `xclient: false` it logs in with `jmap.submission.user`/`password`, and the sender check (`check_sender`) is mandatory. |
 | STARTTLS (RFC 3207) / implicit TLS | ✅ | STARTTLS is used whenever the relay offers it; `smtp.starttls` (default on) makes it mandatory. `smtp.tls` for implicit TLS (port 465). TLS 1.2 minimum. |
 | `AUTH PLAIN` (RFC 4954) to the relay | ✅ | `smtp.user`, `smtp.password[_file]`; only sent over TLS or to localhost. |
 | `8BITMIME`, `SMTPUTF8` on `MAIL FROM` | ✅ | When the relay offers them. |

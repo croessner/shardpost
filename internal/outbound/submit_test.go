@@ -3,6 +3,8 @@ package outbound
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
+	"errors"
 	"net"
 	"strings"
 	"testing"
@@ -11,6 +13,19 @@ import (
 // fakeSubmission is a relay that offers XCLIENT, refuses recipients at
 // "bad." domains and records the session.
 func fakeSubmission(t *testing.T, offerXClient bool) (string, chan string) {
+	t.Helper()
+
+	ehlo := "250-fake\r\n250 8BITMIME\r\n"
+	if offerXClient {
+		ehlo = "250-fake\r\n250-XCLIENT NAME ADDR LOGIN\r\n250 8BITMIME\r\n"
+	}
+
+	return fakeRelay(t, ehlo)
+}
+
+// fakeRelay is fakeSubmission with the given EHLO reply; it takes any
+// AUTH PLAIN.
+func fakeRelay(t *testing.T, ehlo string) (string, chan string) {
 	t.Helper()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -30,13 +45,13 @@ func fakeSubmission(t *testing.T, offerXClient bool) (string, chan string) {
 
 		defer func() { _ = c.Close() }()
 
-		serveSubmission(c, offerXClient, got)
+		serveSubmission(c, ehlo, got)
 	}()
 
 	return ln.Addr().String(), got
 }
 
-func serveSubmission(c net.Conn, offerXClient bool, got chan<- string) {
+func serveSubmission(c net.Conn, ehlo string, got chan<- string) {
 	r := bufio.NewReader(c)
 
 	var log strings.Builder
@@ -54,7 +69,7 @@ func serveSubmission(c net.Conn, offerXClient bool, got chan<- string) {
 		log.WriteString(line)
 
 		cmd := strings.ToUpper(strings.TrimSpace(line))
-		if answer := submissionReply(cmd, offerXClient); answer != "" {
+		if answer := submissionReply(cmd, ehlo); answer != "" {
 			reply(c, answer)
 
 			continue
@@ -83,12 +98,12 @@ func serveSubmission(c net.Conn, offerXClient bool, got chan<- string) {
 
 // submissionReply is the fake relay's answer to the commands that need
 // no more than one ("" for the others).
-func submissionReply(cmd string, offerXClient bool) string {
+func submissionReply(cmd, ehlo string) string {
 	switch {
-	case strings.HasPrefix(cmd, "EHLO") && offerXClient:
-		return "250-fake\r\n250-XCLIENT NAME ADDR LOGIN\r\n250 8BITMIME\r\n"
 	case strings.HasPrefix(cmd, "EHLO"):
-		return "250-fake\r\n250 8BITMIME\r\n"
+		return ehlo
+	case strings.HasPrefix(cmd, "AUTH PLAIN"):
+		return "235 2.7.0 ok\r\n"
 	case strings.HasPrefix(cmd, "XCLIENT"):
 		return "220 fake ESMTP again\r\n"
 	case strings.HasPrefix(cmd, "MAIL"):
@@ -160,6 +175,69 @@ func TestSubmitNeedsXClient(t *testing.T) {
 	_, err := (&Relay{Addr: addr}).Submit(context.Background(), &XClient{Login: "u"}, "u@example.org",
 		[]string{"a@example.org"}, []byte("x"))
 	if err != ErrNoXClient {
+		t.Fatalf("got %v, want ErrNoXClient", err)
+	}
+}
+
+// switchpostEHLO is a relay that takes no XCLIENT LOGIN but lets a
+// service account act for its users.
+const switchpostEHLO = "250-fake\r\n250-AUTH PLAIN\r\n250-XCLIENT NAME ADDR PORT\r\n250 8BITMIME\r\n"
+
+// TestSubmitDelegated: with Delegate the user is the PLAIN authorization
+// identity of the service account's login, sent after XCLIENT ADDR and
+// the new greeting; XCLIENT never carries LOGIN.
+func TestSubmitDelegated(t *testing.T) {
+	addr, got := fakeRelay(t, switchpostEHLO)
+
+	r := &Relay{Addr: addr, HELO: "shardpost.test", User: "svc-shardpost", Password: "secret", Delegate: true}
+
+	rep, err := r.Submit(context.Background(), &XClient{Login: "user@example.org", Addr: "192.0.2.7"},
+		"user@example.org", []string{"a@example.org"}, []byte("Subject: x\r\n\r\nhi\r\n"))
+	if err != nil || !rep.Accepted() {
+		t.Fatalf("submit: %v %+v", err, rep)
+	}
+
+	log := <-got
+	plain := "AUTH PLAIN " + base64.StdEncoding.EncodeToString([]byte("user@example.org\x00svc-shardpost\x00secret"))
+
+	x, a, m := strings.Index(log, "XCLIENT ADDR=192.0.2.7\r\n"), strings.Index(log, plain), strings.Index(log, "MAIL FROM:")
+	if x < 0 || a < x || m < a || strings.Contains(log, "LOGIN=") || strings.Count(log, "EHLO") != 2 {
+		t.Fatalf("session %q", log)
+	}
+}
+
+// TestSubmitDelegatedWithoutAddr: without a client address the
+// delegated login needs no XCLIENT.
+func TestSubmitDelegatedWithoutAddr(t *testing.T) {
+	addr, got := fakeRelay(t, "250-fake\r\n250 AUTH PLAIN\r\n")
+
+	r := &Relay{Addr: addr, User: "svc-shardpost", Password: "secret", Delegate: true}
+
+	rep, err := r.Submit(context.Background(), &XClient{Login: "user@example.org"}, "user@example.org",
+		[]string{"a@example.org"}, []byte("x\r\n"))
+	if err != nil || !rep.Accepted() {
+		t.Fatalf("submit: %v %+v", err, rep)
+	}
+
+	log := <-got
+	plain := "AUTH PLAIN " + base64.StdEncoding.EncodeToString([]byte("user@example.org\x00svc-shardpost\x00secret"))
+
+	if !strings.Contains(log, plain) || strings.Contains(log, "XCLIENT") {
+		t.Fatalf("session %q", log)
+	}
+}
+
+// TestSubmitDelegatedNeedsAddr: a relay that does not offer XCLIENT
+// ADDR is refused when a client address is to be passed, even if it
+// offers LOGIN.
+func TestSubmitDelegatedNeedsAddr(t *testing.T) {
+	addr, _ := fakeRelay(t, "250-fake\r\n250-AUTH PLAIN\r\n250 XCLIENT LOGIN\r\n")
+
+	r := &Relay{Addr: addr, User: "svc", Password: "pw", Delegate: true}
+
+	_, err := r.Submit(context.Background(), &XClient{Login: "u@example.org", Addr: "192.0.2.7"}, "u@example.org",
+		[]string{"a@example.org"}, []byte("x"))
+	if !errors.Is(err, ErrNoXClient) {
 		t.Fatalf("got %v, want ErrNoXClient", err)
 	}
 }

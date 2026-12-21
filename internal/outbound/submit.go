@@ -18,6 +18,11 @@ import (
 // in with SASL, and its own rules — sender login maps, rate limits,
 // policy services — decide what the user may send. The relay has to list
 // the ShardPost hosts in smtpd_authorized_xclient_hosts.
+//
+// A relay that takes no XCLIENT LOGIN, such as SwitchPost, is told the
+// user as the PLAIN authorization identity of ShardPost's own login
+// (Relay.Delegate, RFC 4616 2); XCLIENT then carries only the client's
+// address, before that login.
 
 // XClient names the user a submission is made for.
 type XClient struct {
@@ -237,6 +242,10 @@ func (r *Relay) connectAs(ctx context.Context, as *XClient) (*smtp.Client, net.C
 		return r.connect(ctx)
 	}
 
+	if r.Delegate && as.Addr == "" {
+		return r.connectWith(ctx, as.Login)
+	}
+
 	timeout := r.timeout()
 
 	host, _, err := net.SplitHostPort(r.Addr)
@@ -276,6 +285,14 @@ func (r *Relay) connectAs(ctx context.Context, as *XClient) (*smtp.Client, net.C
 		_ = c.Close()
 
 		return nil, nil, fmt.Errorf("relay EHLO: %w", err)
+	}
+
+	if r.Delegate {
+		if err := c.Auth(smtp.PlainAuth(as.Login, r.User, r.Password, host)); err != nil {
+			_ = c.Close()
+
+			return nil, nil, fmt.Errorf("relay AUTH: %w", err)
+		}
 	}
 
 	return c, raw, nil
@@ -334,13 +351,9 @@ func (r *Relay) xclient(conn net.Conn, tlsCfg *tls.Config, as *XClient) (net.Con
 		}
 	}
 
-	if !ext["XCLIENT"] || !ext["XCLIENT LOGIN"] {
+	attrs, ok := r.xclientAttrs(ext, as)
+	if !ok {
 		return conn, ErrNoXClient
-	}
-
-	attrs := "LOGIN=" + xtext(as.Login)
-	if as.Addr != "" {
-		attrs += " ADDR=" + xclientAddr(as.Addr)
 	}
 
 	// The relay answers XCLIENT with the greeting of a new session, which
@@ -350,6 +363,22 @@ func (r *Relay) xclient(conn net.Conn, tlsCfg *tls.Config, as *XClient) (net.Con
 	}
 
 	return conn, nil
+}
+
+// xclientAttrs is the XCLIENT command's attributes for as, false when
+// the relay does not offer the ones needed: LOGIN, or with Delegate
+// ADDR.
+func (r *Relay) xclientAttrs(ext map[string]bool, as *XClient) (string, bool) {
+	if r.Delegate {
+		return "ADDR=" + xclientAddr(as.Addr), ext["XCLIENT"] && ext["XCLIENT ADDR"]
+	}
+
+	attrs := "LOGIN=" + xtext(as.Login)
+	if as.Addr != "" {
+		attrs += " ADDR=" + xclientAddr(as.Addr)
+	}
+
+	return attrs, ext["XCLIENT"] && ext["XCLIENT LOGIN"]
 }
 
 // startTLS upgrades the connection and greets the relay again.

@@ -36,6 +36,12 @@ type Relay struct {
 	Implicit bool   // implicit TLS (port 465)
 	User     string // optional PLAIN auth
 	Password string
+	// Delegate names the user of a submission (Submit with as) as the
+	// PLAIN authorization identity of a login with User and Password,
+	// for a relay that lets this service account act for its users
+	// (RFC 4616 2), instead of XCLIENT LOGIN. XCLIENT, when used, then
+	// carries only ADDR.
+	Delegate bool
 	// ServerName overrides the TLS server name (default: host of Addr).
 	ServerName string
 	Timeout    time.Duration
@@ -74,6 +80,12 @@ func (r *Relay) Send(ctx context.Context, from string, to []string, raw []byte) 
 // offered or required) and authentication.
 // It also returns the TCP connection, whose deadline governs the session.
 func (r *Relay) connect(ctx context.Context) (*smtp.Client, net.Conn, error) {
+	return r.connectWith(ctx, "")
+}
+
+// connectWith is connect with a PLAIN authorization identity: the user a
+// delegated login acts for, "" for the service account itself.
+func (r *Relay) connectWith(ctx context.Context, identity string) (*smtp.Client, net.Conn, error) {
 	timeout := r.Timeout
 	if timeout == 0 {
 		timeout = 30 * time.Second
@@ -111,7 +123,7 @@ func (r *Relay) connect(ctx context.Context) (*smtp.Client, net.Conn, error) {
 		return nil, nil, fmt.Errorf("relay greeting: %w", err)
 	}
 
-	if err := r.handshake(c, tlsCfg, host); err != nil {
+	if err := r.handshake(c, tlsCfg, host, identity); err != nil {
 		_ = c.Close()
 		return nil, nil, err
 	}
@@ -120,7 +132,7 @@ func (r *Relay) connect(ctx context.Context) (*smtp.Client, net.Conn, error) {
 }
 
 // handshake runs EHLO, STARTTLS and AUTH on a fresh client.
-func (r *Relay) handshake(c *smtp.Client, tlsCfg *tls.Config, host string) error {
+func (r *Relay) handshake(c *smtp.Client, tlsCfg *tls.Config, host, identity string) error {
 	if err := c.Hello(r.helo()); err != nil {
 		return fmt.Errorf("relay EHLO: %w", err)
 	}
@@ -135,8 +147,12 @@ func (r *Relay) handshake(c *smtp.Client, tlsCfg *tls.Config, host string) error
 		}
 	}
 
+	if identity != "" && r.User == "" {
+		return errors.New("relay: a delegated login needs the service account")
+	}
+
 	if r.User != "" {
-		if err := c.Auth(smtp.PlainAuth("", r.User, r.Password, host)); err != nil {
+		if err := c.Auth(smtp.PlainAuth(identity, r.User, r.Password, host)); err != nil {
 			return fmt.Errorf("relay AUTH: %w", err)
 		}
 	}

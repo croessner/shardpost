@@ -36,3 +36,23 @@ func TestDelayedSend(t *testing.T) {
 		}
 	}
 }
+
+// TestSubmissionDelegate: the delegated login needs XCLIENT on and the
+// service account.
+func TestSubmissionDelegate(t *testing.T) {
+	const relay = "jmap:\n  submission:\n    relay_addr: relay.example.org:587\n"
+
+	c, err := Load(configFile(t, relay+"    delegate: true\n    user: svc-shardpost\n"))
+	if err != nil || !c.JMAP.Submission.Delegate || !c.JMAP.Submission.XClient {
+		t.Fatalf("delegate: %+v %v", c.JMAP.Submission, err)
+	}
+
+	for _, bad := range []string{
+		relay + "    delegate: true\n", // no service account
+		relay + "    delegate: true\n    user: svc\n    xclient: false\n    check_sender: true\n", // no XCLIENT
+	} {
+		if _, err := Load(configFile(t, bad)); err == nil {
+			t.Errorf("accepted: %q", bad)
+		}
+	}
+}

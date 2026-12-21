@@ -193,7 +193,7 @@ func (srv *servers) jmapSubmission(c config.JMAPSubmission, store *cephstore.Sto
 
 	relay := submissionRelay(c)
 
-	if c.XClient && c.User != "" {
+	if c.XClient && !c.Delegate && c.User != "" {
 		slog.Warn("jmap.submission.user is ignored with xclient on: the relay is told the user, not logged into")
 	}
 

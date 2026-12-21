@@ -341,8 +341,8 @@ func submissionRelay(c config.JMAPSubmission) *outbound.Relay {
 	relay := &outbound.Relay{Addr: c.RelayAddr, HELO: c.Helo, StartTLS: c.Starttls, Implicit: c.TLS,
 		ServerName: c.ServerName, Timeout: timeout}
 
-	if !c.XClient {
-		relay.User, relay.Password = c.User, c.Password
+	if !c.XClient || c.Delegate {
+		relay.User, relay.Password, relay.Delegate = c.User, c.Password, c.Delegate
 	}
 
 	return relay
