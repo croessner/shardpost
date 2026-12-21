@@ -153,6 +153,10 @@ func (r *Relay) handshake(c *smtp.Client, tlsCfg *tls.Config, host, identity str
 
 	if r.User != "" {
 		if err := c.Auth(smtp.PlainAuth(identity, r.User, r.Password, host)); err != nil {
+			if identity != "" {
+				return delegatedAuth(err)
+			}
+
 			return fmt.Errorf("relay AUTH: %w", err)
 		}
 	}

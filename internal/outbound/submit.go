@@ -44,8 +44,8 @@ func (r Reply) String() string {
 
 // Report is what the relay said about a submission.
 type Report struct {
-	// Stage is where the transaction ended: "MAIL", "RCPT", "DATA" or ""
-	// when it was accepted.
+	// Stage is where the transaction ended: "AUTH" (a delegated login
+	// refused), "MAIL", "RCPT", "DATA" or "" when it was accepted.
 	Stage string
 	// Refused are the recipients the relay refused, with its replies.
 	Refused map[string]Reply
@@ -80,6 +80,28 @@ func (r *Report) Temporary() bool {
 // was transferred.
 var ErrInData = errors.New("the connection failed while the message was transferred")
 
+// ErrNoIdentity is returned by a delegated relay for a submission that
+// names no user: it is never sent as the service account itself.
+var ErrNoIdentity = errors.New("a delegated relay login needs the user it acts for")
+
+// authRefused is the relay's reply refusing a delegated login.
+type authRefused struct{ reply *textproto.Error }
+
+func (e *authRefused) Error() string { return "relay AUTH: " + e.reply.Error() }
+
+func (e *authRefused) Unwrap() error { return e.reply }
+
+// delegatedAuth is err of a delegated login: a reply from the relay
+// becomes an authRefused.
+func delegatedAuth(err error) error {
+	var te *textproto.Error
+	if errors.As(err, &te) {
+		return &authRefused{te}
+	}
+
+	return fmt.Errorf("relay AUTH: %w", err)
+}
+
 // ErrNoXClient is returned when the relay does not offer XCLIENT to this
 // host.
 var ErrNoXClient = errors.New("the relay does not offer XCLIENT to this host")
@@ -95,8 +117,20 @@ func (r *Relay) Submit(ctx context.Context, as *XClient, from string, to []strin
 		return nil, ErrNoRelay
 	}
 
+	if r.Delegate && (as == nil || as.Login == "") {
+		return nil, ErrNoIdentity
+	}
+
 	c, conn, err := r.connectAs(ctx, as)
-	if err != nil {
+
+	var refused *authRefused
+
+	switch {
+	case errors.As(err, &refused):
+		// The relay's answer to the delegated login decides like a
+		// refused transaction: 5xx for good, 4xx for now.
+		return &Report{Stage: "AUTH", Final: Reply{Code: refused.reply.Code, Message: refused.reply.Msg}}, nil
+	case err != nil:
 		return nil, err
 	}
 
@@ -291,7 +325,7 @@ func (r *Relay) connectAs(ctx context.Context, as *XClient) (*smtp.Client, net.C
 		if err := c.Auth(smtp.PlainAuth(as.Login, r.User, r.Password, host)); err != nil {
 			_ = c.Close()
 
-			return nil, nil, fmt.Errorf("relay AUTH: %w", err)
+			return nil, nil, delegatedAuth(err)
 		}
 	}
 

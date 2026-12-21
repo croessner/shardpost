@@ -649,6 +649,10 @@ func (s *Service) classify(ctx context.Context, rec *Record, rep *outbound.Repor
 		// The shutdown canceled the dial (the only use of ctx): nothing
 		// was transferred, and the attempt does not count.
 		return outcome{state: StatePending, uncounted: true, reason: "the server stopped before sending: " + err.Error()}
+	case errors.Is(err, outbound.ErrNoIdentity):
+		// Queued without a user (xclient off then), and the relay now
+		// takes delegated logins only: never sent as the service account.
+		return outcome{state: StateFailed, reason: err.Error(), delivery: deliveries(rec.RcptTo, Delivery{Delivered: DeliveredNo})}
 	case errors.Is(err, outbound.ErrInData):
 		return outcome{state: StateFinal, unknown: true, reason: err.Error(),
 			delivery: deliveries(rec.RcptTo, Delivery{Delivered: DeliveredUnknown})}

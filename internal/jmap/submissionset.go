@@ -652,7 +652,7 @@ func (r *submissionRun) relay(ctx context.Context, env *envelope, msg []byte) (*
 	rep, err := r.opts.Relay.Submit(ctx, as, env.MailFrom.Email, to, msg)
 
 	switch {
-	case errors.Is(err, outbound.ErrNoXClient) || errors.Is(err, outbound.ErrXClientRefused):
+	case errors.Is(err, outbound.ErrNoXClient) || errors.Is(err, outbound.ErrXClientRefused) || errors.Is(err, outbound.ErrNoIdentity):
 		r.sess.log.Error("jmap: the relay does not let this host name users with XCLIENT; nothing can be sent", "err", err)
 
 		return nil, &setError{Type: setForbiddenToSend, Description: "sending is not set up on this server"}

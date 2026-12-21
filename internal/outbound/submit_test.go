@@ -241,3 +241,103 @@ func TestSubmitDelegatedNeedsAddr(t *testing.T) {
 		t.Fatalf("got %v, want ErrNoXClient", err)
 	}
 }
+
+// TestSubmitDelegatedRefused: the relay's refusal of the delegated login
+// is a report at stage AUTH, permanent or temporary as the relay says.
+func TestSubmitDelegatedRefused(t *testing.T) {
+	for _, tc := range []struct {
+		ehlo, auth string
+		temporary  bool
+	}{
+		{switchpostEHLO, "535 5.7.8 not allowed", false},
+		{"250-fake\r\n250 AUTH PLAIN\r\n", "454 4.7.0 try later", true},
+	} {
+		addr, got := fakeAuthRelay(t, tc.ehlo, tc.auth)
+
+		r := &Relay{Addr: addr, User: "svc", Password: "pw", Delegate: true}
+		as := &XClient{Login: "u@example.org"}
+
+		if strings.Contains(tc.ehlo, "XCLIENT") {
+			as.Addr = "192.0.2.7"
+		}
+
+		rep, err := r.Submit(context.Background(), as, "u@example.org", []string{"a@example.org"}, []byte("x"))
+		if err != nil || rep.Stage != "AUTH" || rep.Accepted() || rep.Temporary() != tc.temporary || rep.Final.Code/100 != int(tc.auth[0]-'0') {
+			t.Fatalf("%s: %v %+v", tc.auth, err, rep)
+		}
+
+		if log := <-got; strings.Contains(log, "MAIL") {
+			t.Errorf("MAIL after a refused login: %q", log)
+		}
+	}
+}
+
+// TestSubmitDelegatedNeedsUser: a delegated relay never sends as the
+// service account itself.
+func TestSubmitDelegatedNeedsUser(t *testing.T) {
+	r := &Relay{Addr: "127.0.0.1:1", User: "svc", Password: "pw", Delegate: true}
+
+	for _, as := range []*XClient{nil, {Addr: "192.0.2.7"}} {
+		if _, err := r.Submit(context.Background(), as, "u@example.org", []string{"a@example.org"}, []byte("x")); !errors.Is(err, ErrNoIdentity) {
+			t.Fatalf("%+v: %v", as, err)
+		}
+	}
+}
+
+// fakeAuthRelay is a relay that answers AUTH with auth and records the
+// session until QUIT or the connection ends.
+func fakeAuthRelay(t *testing.T, ehlo, auth string) (string, chan string) {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make(chan string, 1)
+
+	go func() {
+		defer func() { _ = ln.Close() }()
+
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+
+		defer func() { _ = c.Close() }()
+
+		r := bufio.NewReader(c)
+
+		var log strings.Builder
+
+		defer func() { got <- log.String() }()
+
+		reply(c, "220 fake ESMTP\r\n")
+
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+
+			log.WriteString(line)
+
+			cmd := strings.ToUpper(strings.TrimSpace(line))
+
+			switch {
+			case strings.HasPrefix(cmd, "AUTH"):
+				reply(c, auth+"\r\n")
+			case cmd == "*": // net/smtp cancels a refused exchange
+				reply(c, "501 5.7.0 cancelled\r\n")
+			case strings.HasPrefix(cmd, "QUIT"):
+				reply(c, "221 bye\r\n")
+
+				return
+			default:
+				reply(c, submissionReply(cmd, ehlo))
+			}
+		}
+	}()
+
+	return ln.Addr().String(), got
+}
