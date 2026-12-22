@@ -45,7 +45,11 @@ nauthilus:
   introspect_client_secret_file: "/secrets/nauthilus-introspection/client-secret"
   account_claims: "dovecot_account"
 smtp:
-  addr: "relay.roessner-net.de:25025"
+  # SwitchPost's redirect input: Sieve redirects leave with SRS and, when
+  # signed, DKIM2; it takes them only from the service account.
+  addr: "relay.roessner-net.de:2531"
+  user: "svc-shardpost"
+  password_file: "/secrets/relay-account/password"
   server_name: "relay.roessner-net.de"
   starttls: true
   helo: "shardpost.shardpost.svc.cluster.local"
@@ -219,9 +223,13 @@ jmap:
     vapid_key_file: "/secrets/jmap-vapid/vapid.pem"
     vapid_subject: "mailto:postmaster@roessner-net.de"
   submission:
-    # The XCLIENT listener on the relay (mailstack), open to the node
-    # addresses only; it relays for the account XCLIENT LOGIN names.
+    # SwitchPost's JMAP input on the relay (mailstack), open to the node
+    # addresses only: the service account logs in and names the user it
+    # submits for as authorization identity.
     relay_addr: "relay.roessner-net.de:25587"
+    delegate: true
+    user: "svc-shardpost"
+    password_file: "/secrets/relay-account/password"
     server_name: "relay.roessner-net.de"
     starttls: true
     helo: "shardpost.shardpost.svc.cluster.local"
