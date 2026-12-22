@@ -452,15 +452,26 @@ func TestMoveIntentsReleasedAtOnce(t *testing.T) {
 	mover := view(t, u)
 	mover.hooks = hookAt(hookAfterUnlink, func() { <-hold })
 
-	go func() { _, _ = mover.Move("INBOX", metas[:1], "Work") }()
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_, _ = mover.Move("INBOX", metas[:1], "Work")
+	}()
+
+	// The move ends before the store closes: librados crashes on a call
+	// after its shutdown.
+	t.Cleanup(func() {
+		close(hold)
+		<-done
+	})
 
 	waitFor(t, func() bool { return removalOf(t, u, mb.ID, metas[0].UID).Removed })
 
 	if ri := removalOf(t, u, mb.ID, metas[0].UID); !ri.Released {
 		t.Fatalf("move source intent %+v, want released at once", ri)
 	}
-
-	close(hold)
 }
 
 // TestRecountBusy: an import lock, a mailbox lock before destroying, a
