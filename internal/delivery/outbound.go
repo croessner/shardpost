@@ -91,6 +91,11 @@ func (r *run) redirect(ctx context.Context, raw []byte, targets []string) (bool,
 		return false, nil
 	}
 
+	if sieve.DKIM2Removed(r.req.Raw, raw) {
+		r.log.Warn("not redirecting, the script removed the DKIM2 fields", "user", user)
+		return false, nil
+	}
+
 	raw = append([]byte(redirectedFromHeader+": <"+rcpt+">\r\n"), raw...)
 
 	to := redirectTargets(targets, seen)

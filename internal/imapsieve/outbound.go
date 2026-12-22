@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func (e *Engine) send(ctx context.Context, u model.User, ev Event, d *sieve.Delivery) error {
+func (e *Engine) send(ctx context.Context, u model.User, ev Event, d *sieve.Delivery, stored []byte) error {
 	if len(d.IMAPRedirects) == 0 && len(d.Notifications) == 0 {
 		return nil
 	}
@@ -31,7 +31,7 @@ func (e *Engine) send(ctx context.Context, u model.User, ev Event, d *sieve.Deli
 		return fmt.Errorf("mailbox owner has no submission address")
 	}
 
-	if err := e.sendRedirects(ctx, owner.Address, d); err != nil {
+	if err := e.sendRedirects(ctx, owner.Address, d, stored); err != nil {
 		return err
 	}
 
@@ -39,8 +39,9 @@ func (e *Engine) send(ctx context.Context, u model.User, ev Event, d *sieve.Deli
 }
 
 // sendRedirects relays each distinct redirect (at most four) from the
-// owner, refusing loops and messages over the hop limit.
-func (e *Engine) sendRedirects(ctx context.Context, owner string, d *sieve.Delivery) error {
+// owner, refusing loops, messages over the hop limit and messages whose
+// DKIM2 fields the script removed (stored is the message before it).
+func (e *Engine) sendRedirects(ctx context.Context, owner string, d *sieve.Delivery, stored []byte) error {
 	seen := map[string]bool{}
 	for _, r := range d.IMAPRedirects {
 		if seen[strings.ToLower(r.Address)] {
@@ -54,6 +55,10 @@ func (e *Engine) sendRedirects(ctx context.Context, owner string, d *sieve.Deliv
 
 		if err := checkRedirect(r.Address, r.Raw, owner); err != nil {
 			return err
+		}
+
+		if sieve.DKIM2Removed(stored, r.Raw) {
+			return fmt.Errorf("script removed the DKIM2 fields of a redirect")
 		}
 
 		raw := append([]byte("X-Sieve-Redirected-From: <"+owner+">\r\n"), r.Raw...)

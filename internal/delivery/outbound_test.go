@@ -33,3 +33,24 @@ func TestRedirectLoopGuardPreservesMessage(t *testing.T) {
 		}
 	}
 }
+
+// TestRedirectDKIM2Removed keeps a message whose DKIM2 fields the script
+// removed; the send is attempted (and fails) for one that kept them.
+func TestRedirectDKIM2Removed(t *testing.T) {
+	const plain = "From: sender@example.org\r\n\r\noriginal"
+
+	signed := "DKIM2-Signature: i=1\r\n" + plain
+	r := &run{
+		svc: &Service{Relay: &outbound.Relay{Addr: "127.0.0.1:1"}},
+		req: Request{Account: "me@example.org", Rcpt: "me@example.org", Raw: []byte(signed)},
+		log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	if sent, err := r.redirect(context.Background(), []byte(plain), []string{"target@example.org"}); err != nil || sent {
+		t.Fatalf("removed: sent=%v err=%v", sent, err)
+	}
+
+	if _, err := r.redirect(context.Background(), []byte(signed), []string{"target@example.org"}); err == nil {
+		t.Fatal("kept: no send attempted")
+	}
+}
