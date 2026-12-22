@@ -121,6 +121,10 @@ func (r *Relay) Submit(ctx context.Context, as *XClient, from string, to []strin
 		return nil, ErrNoIdentity
 	}
 
+	if as != nil && r.NoClientAddr {
+		as = &XClient{Login: as.Login}
+	}
+
 	c, conn, err := r.connectAs(ctx, as)
 
 	var refused *authRefused

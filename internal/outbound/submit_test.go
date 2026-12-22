@@ -227,6 +227,25 @@ func TestSubmitDelegatedWithoutAddr(t *testing.T) {
 	}
 }
 
+// TestSubmitDelegatedDropsAddr: with NoClientAddr a submission that
+// carries an address, such as one queued before the setting changed, is
+// sent without XCLIENT.
+func TestSubmitDelegatedDropsAddr(t *testing.T) {
+	addr, got := fakeRelay(t, "250-fake\r\n250 AUTH PLAIN\r\n")
+
+	r := &Relay{Addr: addr, User: "svc-shardpost", Password: "secret", Delegate: true, NoClientAddr: true}
+	as := &XClient{Login: "user@example.org", Addr: "192.0.2.7"}
+
+	rep, err := r.Submit(context.Background(), as, "user@example.org", []string{"a@example.org"}, []byte("x\r\n"))
+	if err != nil || !rep.Accepted() {
+		t.Fatalf("submit: %v %+v", err, rep)
+	}
+
+	if log := <-got; strings.Contains(log, "XCLIENT") || as.Addr != "192.0.2.7" {
+		t.Fatalf("session %q, caller's address %q", log, as.Addr)
+	}
+}
+
 // TestSubmitDelegatedNeedsAddr: a relay that does not offer XCLIENT
 // ADDR is refused when a client address is to be passed, even if it
 // offers LOGIN.

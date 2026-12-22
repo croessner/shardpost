@@ -42,6 +42,10 @@ type Relay struct {
 	// (RFC 4616 2), instead of XCLIENT LOGIN. XCLIENT, when used, then
 	// carries only ADDR.
 	Delegate bool
+	// NoClientAddr keeps the client's address from the relay, whatever a
+	// submission carries: one queued before the setting changed follows
+	// it too.
+	NoClientAddr bool
 	// ServerName overrides the TLS server name (default: host of Addr).
 	ServerName string
 	Timeout    time.Duration
