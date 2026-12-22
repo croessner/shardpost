@@ -228,6 +228,9 @@ jmap:
     # submits for as authorization identity.
     relay_addr: "relay.roessner-net.de:25587"
     delegate: true
+    # The input is behind a PROXY v2 proxy, where SwitchPost offers no
+    # XCLIENT; with an address to pass, every submission would fail.
+    xclient_addr: false
     user: "svc-shardpost"
     password_file: "/secrets/relay-account/password"
     server_name: "relay.roessner-net.de"
@@ -238,6 +241,8 @@ jmap:
     # server runs the worker over the one partition.
     delayed:
       max_delay_seconds: 604800
+      # Hours instead of half an hour: a relay fault must not end a submission.
+      retry_attempts: 20
 fts:
   # Full-text layout 3 (0.45.0): the cluster mark was set on 2026-10-02
   # with both servers on 0.45.0; new indexes are created in layout 3.
