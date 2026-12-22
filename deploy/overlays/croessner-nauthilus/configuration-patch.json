@@ -93,6 +93,11 @@
                 "name": "mcp-introspection",
                 "mountPath": "/secrets/mcp-introspection",
                 "readOnly": true
+              },
+              {
+                "name": "relay-account",
+                "mountPath": "/secrets/relay-account",
+                "readOnly": true
               }
             ],
             "ports": [
@@ -179,6 +184,19 @@
                 {
                   "key": "client-secret",
                   "path": "client-secret"
+                }
+              ]
+            }
+          },
+          {
+            "name": "relay-account",
+            "secret": {
+              "secretName": "shardpost-relay-account",
+              "defaultMode": 288,
+              "items": [
+                {
+                  "key": "password",
+                  "path": "password"
                 }
               ]
             }
