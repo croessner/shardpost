@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SwitchPost">
+  <rect width="64" height="64" rx="14" fill="#132034"/>
+  <path fill="#6fd0c3" d="M7 17h36L25 31z"/>
+  <path fill="#8cc63e" d="M6 20l15 12L6 44z"/>
+  <path fill="#7d8fc0" d="M8 47l17-13 17 13z"/>
+  <path fill="#1cbadf" d="M32 30l14-11v-7l13 9-13 9v-5l-9 7 9 7v-5l13 9-13 9v-7L32 34z"/>
+</svg>

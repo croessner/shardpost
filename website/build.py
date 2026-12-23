@@ -41,7 +41,7 @@ SITE = {
     "base_url": "https://shardpost.de",
     "github": "https://github.com/croessner/shardpost",
     "support_email": "christian@roessner.email",
-    "version": "0.54.0",
+    "version": "0.55.1",
     "year": str(date.today().year),
 }
 SITE["stack_diagram"] = (SRC / "partials" / "stack.html").read_text(encoding="utf-8")

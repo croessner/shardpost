@@ -62,7 +62,7 @@
         <rect class="box" x="20" y="315" width="220" height="105" rx="14"/>
         <text class="t-kicker" x="38" y="342">INBOUND MAIL</text>
         <text class="t-title" x="38" y="370">MTA</text>
-        <text class="t-small" x="38" y="396">e.g. Postfix, queues SMTP</text>
+        <text class="t-small" x="38" y="396">e.g. SwitchPost, Postfix</text>
       </g>
       <g class="node" data-node="push" tabindex="0" role="button" aria-pressed="false" aria-label="Web Push">
         <rect class="box" x="20" y="480" width="220" height="120" rx="14"/>
@@ -210,7 +210,7 @@
   </div>
   <div data-node="mta">
     <h3>Inbound mail</h3>
-    <p>ShardPost does not accept internet SMTP and has no submission listener. An MTA such as Postfix receives and queues the mail and hands it over with LMTP (RFC 2033). ShardPost asks for the canonical recipient, runs the user's Sieve script and stores the message; a storage error is answered with a temporary failure, so the MTA tries again.</p>
+    <p>ShardPost does not accept internet SMTP and has no submission listener. A mail transfer agent such as <a href="https://switchpost.de/">SwitchPost</a> or Postfix receives and queues the mail and hands it over with LMTP (RFC 2033). ShardPost asks for the canonical recipient, runs the user's Sieve script and stores the message; a storage error is answered with a temporary failure, so the MTA tries again.</p>
     <p>For local delivery there is also <code>shardpostctl deliver</code>, with sysexits exit codes.</p>
   </div>
   <div data-node="push">
@@ -219,7 +219,7 @@
   </div>
   <div data-node="relay">
     <h3>Outbound mail</h3>
-    <p>Mail the server creates (Sieve <code>redirect</code>, <code>vacation</code> and notifications, and JMAP <code>EmailSubmission</code>) goes to a configured SMTP relay, never directly to the internet. JMAP submissions can name the user with Postfix <code>XCLIENT</code>, and can be held back with FUTURERELEASE (RFC 4865) for delayed sending that the client can still cancel.</p>
+    <p>Mail the server creates (Sieve <code>redirect</code>, <code>vacation</code> and notifications, and JMAP <code>EmailSubmission</code>) goes to a configured SMTP relay, never directly to the internet. A JMAP submission carries the user’s name to the relay: with <code>XCLIENT</code> to Postfix, or as a delegated login to SwitchPost. It can be held back with FUTURERELEASE (RFC 4865) for delayed sending that the client can still cancel.</p>
   </div>
   <div data-node="monitoring">
     <h3>Observability</h3>

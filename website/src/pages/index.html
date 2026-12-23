@@ -3,13 +3,13 @@
   <span class="pill"><span class="dot" aria-hidden="true"></span>Version {{version}} · Free software under the GPL</span>
   <div class="hero-mark"><img src="/img/shardpost-mark.svg" width="132" height="132" alt="ShardPost logo"></div>
   <h1>Mail that lives in Ceph.<br><span class="accent">No file system. No database.</span></h1>
-  <p class="lede">ShardPost is a mail server written in Go. It keeps mailboxes, messages and its own coordination state directly in Ceph RADOS and serves them over IMAP, JMAP, POP3, LMTP and ManageSieve. Several replicas share one store, and Nauthilus decides who gets in.</p>
+  <p class="lede">ShardPost is the server your mail apps connect to. It stores every mailbox directly in Ceph, the distributed storage system, so any number of ShardPost servers can work on the same mail and none of them holds data of its own. Apps reach it over IMAP, JMAP and POP3.</p>
   <div class="hero-actions">
-    <a class="button" href="/docs/">Read the documentation</a>
+    <a class="button" href="/get-started/#try">Try it on your machine</a>
     <a class="button button-outline" href="/how-it-works/">How it works</a>
-    <a class="button button-outline" href="{{github}}">Source on GitHub</a>
+    <a class="button button-outline" href="/docs/">Read the documentation</a>
   </div>
-  <p class="hero-note">GPL-3.0-or-later · Linux, with or without Kubernetes · needs a Ceph cluster · <a href="#requirements">Requirements</a></p>
+  <p class="hero-note">GPL-3.0-or-later · Linux, with or without Kubernetes · the trial needs only Docker · <a href="#requirements">Requirements</a></p>
   <a class="by-line" href="https://roessner-network-solutions.com/"><img src="/img/rns-logo.svg" width="38" height="28" alt="">by Rößner Network Solutions</a>
 </header>
 
@@ -125,7 +125,7 @@
         <p>JMAP is a third front-end on the same store, not a second data store. It covers the RFC 8621 mail model with push, sharing and Sieve, and it is what the native app <a href="https://jmapper.de/">JMapper Mail</a> is built on.</p>
         <ul class="checks">
           <li>Push over EventSource and Web Push with VAPID, from workers that share 64 partitions</li>
-          <li>Sending through your relay, with delayed sending (FUTURERELEASE) that can be cancelled</li>
+          <li>Sending through your relay in the user’s name, with <a href="/docs/jmap/#sending">SwitchPost or Postfix</a>, and delayed sending that can be cancelled</li>
           <li>Shared and public folders as accounts, principals and share notifications (RFC 9670)</li>
           <li>Quotas, vacation response, blobs and Sieve scripts over JMAP</li>
         </ul>
@@ -235,7 +235,7 @@
           <li>A Ceph cluster, and <code>librados2</code> of the cluster's version on each server host</li>
           <li>Linux, in containers or natively with systemd; Kubernetes and Rook are optional</li>
           <li>Nauthilus for authentication and the canonical account (a static backend exists for tests)</li>
-          <li>An MTA in front that delivers over LMTP, and an SMTP relay for outgoing mail</li>
+          <li>A mail transfer agent that takes mail from the internet, delivers it over LMTP and relays what users send, such as <a href="https://switchpost.de/">SwitchPost</a> or Postfix</li>
         </ul>
         <p class="spaced"><a href="/get-started/">Get started →</a></p>
       </div>
@@ -256,34 +256,41 @@
 <section class="section family-section" id="projects" aria-labelledby="family-title">
   <div class="section-inner">
     <div class="center">
-      <p class="eyebrow">Sister projects</p>
-      <h2 id="family-title">Identity, server and client. <span class="accent">One open stack.</span></h2>
-      <p class="lede">ShardPost works with standard mail clients and an MTA of your choice. Its sister projects provide the sign-in and the app it was built with.</p>
+      <p class="eyebrow">The family</p>
+      <h2 id="family-title">Each does one job. <span class="accent">Together they are a mail system.</span></h2>
+      <p class="lede">A message arrives at SwitchPost and is stored by ShardPost. Nauthilus checks who may sign in, and JMapper Mail puts the inbox on the screen.</p>
     </div>
     <div class="family">
+      <a class="project" href="https://switchpost.de/">
+        <div class="project-logo"><img src="/img/switchpost-mark.svg" width="56" height="56" alt=""></div>
+        <p class="node-kicker">Mail transport</p>
+        <h3>SwitchPost</h3>
+        <p>Receives mail from the internet and from your users, keeps it in a queue and delivers it, with a result for every recipient.</p>
+        <span class="more">switchpost.de →</span>
+      </a>
       <a class="project" href="https://nauthilus.org/">
         <div class="project-logo"><img src="/img/nauthilus-mark.webp" width="87" height="56" alt=""></div>
         <p class="node-kicker">Identity &amp; policy</p>
         <h3>Nauthilus</h3>
-        <p>The authentication and policy engine with a built-in OpenID Connect provider, MFA and WebAuthn. It decides every ShardPost login and resolves addresses to accounts; nauthilus-director routes the protocol traffic.</p>
+        <p>Decides every login for mail, web apps and APIs in one place, with brute-force protection, single sign-on and MFA.</p>
         <span class="more">nauthilus.org →</span>
       </a>
-      <div class="project current">
+      <div class="project current" aria-current="true">
         <div class="project-logo"><img src="/img/shardpost-mark.svg" width="56" height="56" alt=""></div>
-        <p class="node-kicker">Mail server</p>
+        <p class="node-kicker">Mailboxes</p>
         <h3>ShardPost</h3>
-        <p>The mail server that stores mail directly in Ceph RADOS: IMAP, JMAP, POP3, LMTP and ManageSieve on one shared store. Free software under the GPL.</p>
+        <p>Stores the mail directly in Ceph and serves it over IMAP, JMAP and POP3, sorted by each user’s Sieve filters.</p>
         <span class="more">You are here</span>
       </div>
       <a class="project" href="https://jmapper.de/">
         <div class="project-logo"><img src="/img/app-icon-light.webp" width="56" height="56" alt=""></div>
-        <p class="node-kicker">Client</p>
+        <p class="node-kicker">Mail app</p>
         <h3>JMapper Mail</h3>
-        <p>The native mail app for iPhone, iPad and Mac. It speaks JMAP, signs in with OpenID Connect and, on iPhone and iPad, receives new-mail notifications through Web Push.</p>
+        <p>The native app for iPhone, iPad and Mac. It speaks JMAP and signs in with OpenID Connect.</p>
         <span class="more">jmapper.de →</span>
       </a>
     </div>
-    <p class="family-note">All three come from Rößner Network Solutions. Using them together is optional.</p>
+    <p class="family-note">All four come from Rößner Network Solutions and speak open protocols. Use them together, or combine each one with the software you already run.</p>
   </div>
 </section>
 

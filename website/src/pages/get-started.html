@@ -1,12 +1,27 @@
-<!--meta {"title": "Get started – ShardPost", "description": "What you need to run ShardPost, where to get the source and the release image, how to prepare the Ceph pools and how to deploy it with Kubernetes or natively with systemd.", "path": "/get-started/", "nav": "start", "toc": true, "eyebrow": "Get started", "heading": "Get started with ShardPost", "lede": "From the source and the release image to the Ceph pools and a first configuration check."} -->
-<p class="intro">ShardPost is one layer of a mail system: it needs Ceph underneath, an authentication backend and an MTA in front. This page puts the first steps in order and links to the manual for each of them. It describes ShardPost {{version}}.</p>
+<!--meta {"title": "Get started – ShardPost", "description": "Try ShardPost with Docker on your own machine, then set it up on your Ceph cluster: requirements, release image, pools, and deployment with Kubernetes or systemd.", "path": "/get-started/", "nav": "start", "toc": true, "eyebrow": "Get started", "heading": "Get started with ShardPost", "lede": "Try it with Docker first. Then prepare your Ceph cluster and set up a server."} -->
+<p class="intro">You can see ShardPost work without a Ceph cluster of your own: the trial brings a tiny one along. After that, this page takes you through a real installation, step by step. It describes ShardPost {{version}}.</p>
 
-<h2 id="requirements">What you need</h2>
+<h2 id="try">Try it on your machine</h2>
+<p>You need Docker with the Compose plugin, <code>curl</code> and about 2 GB of free memory. Download the demo and start it. The first start also downloads two container images:</p>
+<pre><code>curl -sL https://github.com/croessner/shardpost/archive/refs/heads/main.tar.gz \
+  | tar xz --strip-components=2 shardpost-main/contrib/quickstart &amp;&amp; cd quickstart
+docker compose up -d --wait</code></pre>
+<p>ShardPost now runs with one user, Alice, and an empty mailbox. Send her a message:</p>
+<pre><code>printf 'From: Bob &lt;bob@example.net&gt;\nTo: alice@example.org\nSubject: Hello from Ceph\n\nThis mail lives in RADOS.\n' \
+  | docker compose exec -T shardpost shardpostctl deliver -d alice@example.org -f bob@example.net</code></pre>
+<p>ShardPost answers <code>alice: stored in INBOX uid 1</code>. Read the message the way a mail app does, over IMAP:</p>
+<pre><code>curl -u alice:alice-secret 'imap://127.0.0.1:1143/INBOX;MAILINDEX=1'</code></pre>
+<p>And this is the object in Ceph that holds it. The first word is the namespace of Alice’s account:</p>
+<pre><code>docker compose exec ceph rados -c /tmp/quickstart-ceph/ceph.conf -p shardpost-data ls --all</code></pre>
+<p><code>docker compose down</code> stops the demo and deletes the mail with it.</p>
+<div class="note"><strong>Only for trying.</strong> The demo keeps everything in memory, its password is public and nothing is encrypted. It listens on <code>127.0.0.1</code> only. The release image is built for <code>linux/amd64</code>; on a machine with an ARM processor, Docker needs its x86 emulation.</div>
+
+<h2 id="requirements">What a real installation needs</h2>
 <ul>
   <li><strong>A Ceph cluster.</strong> ShardPost talks to RADOS through librados; each server host needs <code>librados2</code> in the version of the cluster and network access to the monitors and every OSD. The image builds against Ceph 20 (Tentacle).</li>
   <li><strong>Linux.</strong> In containers or natively. ShardPost needs a Ceph cluster, not Kubernetes and not Rook; the Kubernetes API is used only to read the cephx key and the monitor list from Rook when no key is configured.</li>
   <li><strong>Authentication.</strong> In the operational profile Nauthilus handles logins and resolves addresses to the canonical account, over gRPC or its HTTP JSON API. A static backend with a user list exists for tests.</li>
-  <li><strong>An MTA in front.</strong> ShardPost accepts no internet SMTP. An MTA such as Postfix delivers to it over LMTP, and a configured SMTP relay sends what ShardPost generates (Sieve redirect and vacation, JMAP submission).</li>
+  <li><strong>A mail transfer agent (MTA).</strong> ShardPost accepts no mail from the internet itself. An MTA such as <a href="https://switchpost.de/">SwitchPost</a> or Postfix delivers to it over LMTP. The same server can be the SMTP relay for what ShardPost sends: Sieve redirects, vacation replies and mail from JMAP apps.</li>
   <li><strong>Optional:</strong> nauthilus-director as the public front door, a classifier such as Rspamd for learning, an OpenTelemetry collector and Prometheus.</li>
 </ul>
 <div class="note"><strong>Good to know.</strong> The <a href="/docs/architecture/">architecture overview</a> shows these boundaries and what happens when one of the components fails.</div>

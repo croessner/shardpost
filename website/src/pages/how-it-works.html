@@ -29,7 +29,7 @@
       </div>
       <div>
         <h3>… a mail arrives</h3>
-        <p>The MTA in front hands the message over with LMTP.</p>
+        <p>The mail transfer agent in front, for example <a href="https://switchpost.de/">SwitchPost</a>, hands the message over with LMTP.</p>
         <ol class="steps">
           <li><strong>Recipient.</strong> The LMTP session asks the auth cache, and on a miss Nauthilus, for the canonical account. An unknown recipient is refused before the message is sent.</li>
           <li><strong>Sieve.</strong> The account's active script and the global scripts decide: keep, <code>fileinto</code>, redirect, vacation.</li>
