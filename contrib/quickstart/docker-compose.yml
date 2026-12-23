@@ -1,0 +1,38 @@
+# ShardPost quickstart: ShardPost and a single-node Ceph cluster that keeps everything in memory.
+# Start it with:  docker compose up -d --wait
+# It is a local demo. The password is public and the mail is gone after "docker compose down".
+name: shardpost-quickstart
+
+services:
+  ceph:
+    image: quay.io/ceph/ceph:v20.2.4-20260818
+    entrypoint: ["/bin/sh", "/start-ceph.sh"]
+    volumes:
+      - ./start-ceph.sh:/start-ceph.sh:ro
+    # ShardPost shares this container's network, so its ports are published here.
+    ports:
+      - "127.0.0.1:1143:1143" # IMAP
+      - "127.0.0.1:8081:8081" # JMAP
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/quickstart-ceph/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 90
+
+  shardpost:
+    image: ${SHARDPOST_IMAGE:-docker.io/chrroessner/shardpost:0.55.1}
+    platform: ${SHARDPOST_PLATFORM:-linux/amd64}
+    network_mode: "service:ceph"
+    depends_on:
+      ceph:
+        condition: service_healthy
+    command: ["--config", "/etc/shardpost/shardpost.yaml"]
+    environment:
+      SHARDPOST_ADMIN_SOCKET: /tmp/admin.sock
+    volumes:
+      - ./shardpost.yaml:/etc/shardpost/shardpost.yaml:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 60

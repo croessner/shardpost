@@ -52,6 +52,17 @@ process-local; durable mail state lives in RADOS. Switching pods requires a new
 client connection. The architecture makes multiple replicas possible, but on its
 own it does not establish any particular maximum number of users.
 
+## Trying It
+
+[`contrib/quickstart`](contrib/quickstart/README.md) starts ShardPost with a tiny
+in-memory Ceph cluster in Docker, delivers a message and reads it back over IMAP.
+
+ShardPost belongs to a family of projects:
+[SwitchPost](https://switchpost.de/) transports the mail,
+[Nauthilus](https://nauthilus.org/) decides who may sign in, and
+[JMapper Mail](https://jmapper.de/) is the app for iPhone, iPad and Mac. Each of
+them also works on its own.
+
 ## Developing Locally
 
 Prerequisites: Go as specified in [go.mod](go.mod) (currently 1.27.1), a

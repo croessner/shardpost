@@ -1,0 +1,24 @@
+# ShardPost quickstart: one demo account, no TLS. For your own machine only.
+server:
+  imap_addr: ":1143"
+  lmtp_addr: ":2424"
+  http_addr: ":8080"
+  auth_backend: static
+  users: "alice:alice-secret"
+  insecure_auth: true # passwords without TLS, because everything stays on 127.0.0.1
+ceph:
+  user: admin
+  mon_host: "v2:127.0.0.1:3300"
+  # The demo cluster checks no keys, but the client library wants to see one.
+  key: "AQAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAA=="
+  index_pool: shardpost-index
+  data_pool: shardpost-data
+sieve:
+  addr: ":14190"
+jmap:
+  addr: ":8081"
+  public_base_url: "http://127.0.0.1:8081"
+  insecure_auth: true
+admin:
+  socket: /tmp/admin.sock
+  socket_roles: [diagnose, deliver]
