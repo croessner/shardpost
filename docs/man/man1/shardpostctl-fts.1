@@ -318,7 +318,7 @@ about one read per thousand keys, 12 000 reads for an account with 12
 million index keys, alongside the deliveries, so the counts are only
 roughly consistent. The values come along, so it transfers about the
 account's whole index omap, posting lists and header texts included
-(close to a gigabyte for the largest account on croessner). It runs
+(close to a gigabyte for an account of 36 000 messages). It runs
 .B \-parallel
 objects at a time (one by default, two for a test account) and ends
 with the 5 minute write timeout of the admin
@@ -443,9 +443,9 @@ generation and key counts, then the other accounts at a quiet time:
 .RS
 shardpostctl fts dictfilter status
 shardpostctl fts dictfilter enable -pods 3
-shardpostctl plan fts_rebuild rbdpoc2@exampleserver.de
-shardpostctl fts layout show rbdpoc2@exampleserver.de
-shardpostctl fts stats rbdpoc2@exampleserver.de
+shardpostctl plan fts_rebuild test@example.org
+shardpostctl fts layout show test@example.org
+shardpostctl fts stats test@example.org
 shardpostctl plan -all fts_rebuild
 .RE
 .fi
@@ -475,8 +475,8 @@ rebuild an account without locking it (deliveries and sessions go on):
 .RS
 shardpostctl fts online status
 shardpostctl fts online enable -pods 3
-shardpostctl plan -online fts_rebuild rbdpoc2@exampleserver.de
-shardpostctl fts layout show rbdpoc2@exampleserver.de
+shardpostctl plan -online fts_rebuild test@example.org
+shardpostctl fts layout show test@example.org
 .RE
 .fi
 .PP
@@ -502,7 +502,7 @@ the projection per identifier bound:
 .PP
 .nf
 .RS
-shardpostctl fts stats -classes rbdpoc2@exampleserver.de
+shardpostctl fts stats -classes test@example.org
 .RE
 .fi
 .SH EXIT STATUS

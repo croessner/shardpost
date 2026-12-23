@@ -24,10 +24,10 @@ and must not be used as a rollback.
 ## Read-only first diagnosis
 
 ```bash
-kubectl --context croessner -n shardpost get pods -l app.kubernetes.io/name=shardpost-server
-kubectl --context croessner -n shardpost rollout status deployment/shardpost-server --timeout=30s
-kubectl --context croessner -n shardpost logs -l app.kubernetes.io/name=shardpost-server --since=15m --tail=500
-kubectl --context croessner -n shardpost get deployment shardpost-server \
+kubectl --context my-cluster -n shardpost get pods -l app.kubernetes.io/name=shardpost-server
+kubectl --context my-cluster -n shardpost rollout status deployment/shardpost-server --timeout=30s
+kubectl --context my-cluster -n shardpost logs -l app.kubernetes.io/name=shardpost-server --since=15m --tail=500
+kubectl --context my-cluster -n shardpost get deployment shardpost-server \
   -o jsonpath='{.spec.template.spec.containers[0].image}'
 ```
 
@@ -191,7 +191,7 @@ The servers then run with `WORKERS_RUN=false` and are front-ends: they
 keep the jobs API, the registration, the auth flush and every writer of
 the queues ([configuration](../configuration.md#background-workers-workersrun)).
 The push workers stay a deployment of their own (another egress, the
-VAPID secret, a scale of their own). croessner keeps its two combined
+VAPID secret, a scale of their own). The reference installation keeps two combined
 pods and no runner: with two pods a third brings no relief, and a single
 runner would be a new single point. The separated topology is checked
 with `make test-docker` and a time-boxed smoke test.
@@ -856,7 +856,7 @@ default `2` did that, from 0.46.0 on the mark alone decides.
    are refused and JMAP answers 503 with `Retry-After`, for the
    duration of its job. The time grows with the account: about 3.5 s
    for 50–70 messages (bench), about 3.5 minutes for an account of
-   36 000 messages and 1.8 GB (croessner, 2026-10-02). Measure it with
+   36 000 messages and 1.8 GB. Measure it with
    `shardpost bench measure --convert` first ([bench](bench.md)) and
    convert large accounts when their owners are least likely to be
    online.
@@ -994,7 +994,7 @@ configuration key refuses to start (the configuration is read strictly).
   shrinks nothing, at the price of posting and header objects that may
   grow up to the same count. Use it when the way back takes longer.
 
-**The croessner overlay.** It sets `fts.shards_max: 128` since V0
+**The overlay in `deploy/overlays`.** It sets `fts.shards_max: 128` since V0
 (2026-10-03), when that cap applied to the dictionary of the largest
 account (S/D/H 32/128/1). From 0.49.0 on the same value is the default
 and bounds S and H only; D is bounded by `fts.dict_shards_max` (512 by
@@ -1003,7 +1003,7 @@ overlay: it is the default anyway, and it is measure b for a way back
 to 0.48 as long as no dictionary has more than 128 objects. The largest
 account keeps its shape: its counts ask for 32/128/1 under both
 versions. Set `fts.stats_test_accounts` (for example
-`rbdpoc2@exampleserver.de` for the measurement) only after the image runs
+`test@example.org` for the measurement) only after the image runs
 everywhere.
 
 **Changing a cap.** A cap takes effect after a restart of the pods.
@@ -1040,7 +1040,7 @@ messages instead).
 refuses to start with them. Rollout: first the image, then the keys.
 Way back: first the keys out, then the image.
 
-**Enabling it (croessner: N = 25 with `nosig`).**
+**Enabling it (example: N = 25 with `nosig`).**
 
 1. Roll out 0.50.0 to every pod and wait three minutes.
 2. `shardpostctl fts dictfilter status`: every fresh pod reports
@@ -1076,10 +1076,10 @@ Way back: first the keys out, then the image.
    temporarily (LMTP 451, the MTA retries), new logins are refused —
    and IMAP searches of the account read the messages until it is done.
    1. The test account first, and measure the time:
-      `shardpostctl plan fts_rebuild rbdpoc2@exampleserver.de`,
+      `shardpostctl plan fts_rebuild test@example.org`,
       `shardpostctl apply -wait <plan-id>`; then `shardpostctl fts
-      layout show rbdpoc2@exampleserver.de` (both properties, `V` =
-      `4`) and `shardpostctl fts stats rbdpoc2@exampleserver.de` (keys
+      layout show test@example.org` (both properties, `V` =
+      `4`) and `shardpostctl fts stats test@example.org` (keys
       per message).
    2. The largest account at a quiet time, the same way
       (`de10000@srvint.net`).
@@ -1214,8 +1214,8 @@ single plan runs at once) or widen the window. A run that overruns its
 window ends normally; runs over several nights come with a later stage.
 On the days the clocks change the window is an hour shorter or longer.
 
-**Enabling the dictionary filter and `nosig` on croessner through
-online rebuilds.** Instead of step 5 of the runbook above (offline
+**Enabling the dictionary filter and `nosig` through online
+rebuilds.** Instead of step 5 of the runbook above (offline
 rebuilds, each locking its account for minutes):
 
 1. 0.51.0 on every pod, `fts online enable -pods <n>` as above.
@@ -1234,13 +1234,13 @@ rebuilds, each locking its account for minutes):
    `attached_headers: nosig`, then `fts dictfilter enable -pods <n>`.
 4. The protocol-level smoke test on the test account:
    `hack/online-smoke.sh` runs an online `fts_rebuild` of
-   `rbdpoc2@exampleserver.de` while it delivers at a low rate, keeps an
+   `test@example.org` while it delivers at a low rate, keeps an
    IMAP session logged in and tries POP3 and JMAP logins, and checks
    that no delivery failed, no login was refused, the session got no
    `BYE` and the logs show no lock for the account (credentials from the
    secret `imaptest-creds`, never printed). Then measure the test
    account's own run:
-   `shardpostctl plan -online fts_rebuild rbdpoc2@exampleserver.de`,
+   `shardpostctl plan -online fts_rebuild test@example.org`,
    `shardpostctl apply -wait <plan-id>`. The result shows `mode
    reindex`, `rounds`, `caught_up`, `hold_ms`, `orphan_ids`;
    `shardpostctl fts layout show` both properties, `V` = `4`.
@@ -1248,7 +1248,7 @@ rebuilds, each locking its account for minutes):
    whatever the window; at a quiet time anyway), then `~public`.
 6. The rest as a batch inside the window: `shardpostctl plan -all
    -online fts_rebuild`, `shardpostctl apply <plan-id>`. Accounts without
-   a layout 3 index count as `unsupported` (none on croessner), a busy
+   a layout 3 index count as `unsupported`, a busy
    account is tried again at the end.
 7. Check: the LMTP log without `delivery deferred, account locked`, the
    IMAP log without `session closed, account locked`,
@@ -1456,8 +1456,8 @@ a variable such as `k="kubectl …"; $k …`, which only bash splits into
 words — zsh runs it as one command name and fails):
 
 ```bash
-# k: kubectl against the shardpost namespace of croessner.
-k() { kubectl --context croessner -n shardpost "$@"; }
+# k: kubectl against the shardpost namespace of your cluster.
+k() { kubectl --context my-cluster -n shardpost "$@"; }
 
 # system_job '<JSON args>': one run of the system tools; prints the
 # report and the exit code.
@@ -1505,7 +1505,7 @@ then run `system_job '["system", "init", "--pool", "shardpost-system"]'`
 before any server, and set `CEPH_SYSTEM_POOL` to `shardpost-system` on
 the server, the push worker and the scrub CronJob (or `ceph.system_pool`
 in `server.yaml` for a process whose env list an overlay replaces, as
-the croessner overlay does for the server; check what each one gets
+the overlay `croessner-nauthilus` does for the server; check what each one gets
 with `kubectl kustomize <overlay> | grep -A1 CEPH_SYSTEM_POOL` and the
 `server.yaml`). A server with
 `ceph.system_pool` on a pool without the init refuses to start, naming
@@ -1513,7 +1513,7 @@ the command. The init writes the completion markers of the empty
 indexes, so `admin.kv_index: read` and `imapsieve.learning.index: read`
 read without a listing from the first start.
 
-### An existing cluster (croessner)
+### An existing cluster
 
 About ten minutes without service; LMTP deliveries wait in the MTA's
 queue. The steps:
@@ -1555,18 +1555,18 @@ queue. The steps:
 1. Suspend the CronJob:
 
    ```bash
-   kubectl --context croessner -n shardpost patch cronjob shardpost-scrub -p '{"spec":{"suspend":true}}'
+   kubectl --context my-cluster -n shardpost patch cronjob shardpost-scrub -p '{"spec":{"suspend":true}}'
    ```
 
 2. Scale the push worker and the servers to zero and wait until their
    pods are gone. No bench, backfill or tools process may run either:
 
    ```bash
-   kubectl --context croessner -n shardpost scale deployment shardpost-push --replicas=0
-   kubectl --context croessner -n shardpost scale deployment shardpost-server --replicas=0
-   kubectl --context croessner -n shardpost wait --for=delete pod -l app.kubernetes.io/name=shardpost-push --timeout=5m
-   kubectl --context croessner -n shardpost wait --for=delete pod -l app.kubernetes.io/name=shardpost-server --timeout=5m
-   kubectl --context croessner -n shardpost get pods
+   kubectl --context my-cluster -n shardpost scale deployment shardpost-push --replicas=0
+   kubectl --context my-cluster -n shardpost scale deployment shardpost-server --replicas=0
+   kubectl --context my-cluster -n shardpost wait --for=delete pod -l app.kubernetes.io/name=shardpost-push --timeout=5m
+   kubectl --context my-cluster -n shardpost wait --for=delete pod -l app.kubernetes.io/name=shardpost-server --timeout=5m
+   kubectl --context my-cluster -n shardpost get pods
    ```
 
 3. Migrate, and keep the report:
@@ -1633,7 +1633,7 @@ queue. The steps:
    ```bash
    kubectl kustomize deploy/overlays/croessner-nauthilus | grep -A1 CEPH_SYSTEM_POOL
    kubectl kustomize deploy/overlays/croessner-nauthilus | grep 'system_pool:'
-   kubectl --context croessner diff -k deploy/overlays/croessner-nauthilus
+   kubectl --context my-cluster diff -k deploy/overlays/croessner-nauthilus
    ```
 
 5. Start again: the apply brings the servers and the push worker back to
@@ -1641,9 +1641,9 @@ queue. The steps:
 
    ```bash
    make deploy
-   kubectl --context croessner -n shardpost rollout status deployment/shardpost-server --timeout=5m
-   kubectl --context croessner -n shardpost rollout status deployment/shardpost-push --timeout=5m
-   kubectl --context croessner -n shardpost patch cronjob shardpost-scrub -p '{"spec":{"suspend":false}}'
+   kubectl --context my-cluster -n shardpost rollout status deployment/shardpost-server --timeout=5m
+   kubectl --context my-cluster -n shardpost rollout status deployment/shardpost-push --timeout=5m
+   kubectl --context my-cluster -n shardpost patch cronjob shardpost-scrub -p '{"spec":{"suspend":false}}'
    ```
 
 6. Smoke test:

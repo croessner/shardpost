@@ -280,8 +280,8 @@ operational reports.
 Enabling this in production belongs in the authoritative manifests of the
 Kubernetes owner repository. Scrape annotations in this source project
 alone are no proof of collection by a Prometheus server. The metrics owner
-is responsible for the connection to `metrics.roessner-net.de`, for the data
-sources and for the operator dashboard in the Grafana folder **Mail**.
+is responsible for the connection to the metrics server, for the data
+sources and for the operator dashboard.
 
 A complete acceptance comprises ready pods, current Prometheus series for
 every expected target, an actual service trace in Tempo as well as the
@@ -289,44 +289,19 @@ stored and rendered dashboard. A read-only IMAP command can verify the
 trace path without a test delivery; with sampling, several commands may be
 necessary. Missing live evidence explicitly stays open.
 
-## Production acceptance on 2026-09-15
+## Lessons from the first rollout
 
-- Namespace `imap`, deployment `imap-server`: two ready pods; both central
-  Prometheus targets `up=1` after the final rollout.
-- Scrape labels: `job="kubernetes-pods"`, `namespace="imap"`,
-  `app_kubernetes_io_name="imap-server"`, `pod`.
-- OTLP: `http://192.168.0.102:4318`, `http/protobuf`, sampling `0.1`.
-- [Mail Operator in Grafana](https://metrics.roessner-net.de/d/imapcephpoc-mail-operator/imapcephpoc-c2b7-mail-operator):
-  version 2, 21 panels including section headings and interpretation;
-  API readback, rendered rate/latency/LMTP panels and logs/Tempo links verified.
-- A fresh, real trace after the final activation (13:58:38 UTC,
-  `5e9e1e204e89112703b8ea9f284236f2`, `imap.STARTTLS`) was verified
-  independently in Tempo by the Kubernetes owner: none of the five
-  user/mailbox/peer attributes named above. The preceding synthetic filter test
-  was confirmed by both owners.
-- CPU/RAM series are currently not present in the central Prometheus.
-  The dashboard shows the gap. Missing POP3/error series are not
-  artificially set to zero. Rate queries use at least four minutes;
-  this window was verified against existing series.
-
-During the first filter rollout, the activation replaced the host file
-atomically but did not force a new collector container. The still healthy
-collector therefore kept exporting unfiltered traces. The service export was
-rolled back, the collector was deliberately recreated, and the effect of the
-filter was verified synthetically before the activation was explicitly
-approved again. Older traces that are already stored are not cleaned up
-retroactively by this.
-
-Reproducible dashboard source in the metrics owner repository (since 0.13.0):
-`grafana/tools/build-shardpost-operator-dashboard.py` and
-`grafana/dashboards/shardpost-operator.dashboard.json`, dashboard UID
-`shardpost-mail-operator`
-([Grafana](https://metrics.roessner-net.de/d/shardpost-mail-operator/shardpost-c2b7-mail-operator),
-since 2026-09-18; the old `imapcephpoc-mail-operator` has been backed up and removed). The queries cover the old and the new labels
-(`namespace` `imap|shardpost`, `service.name` `imapcephpoc|shardpost`).
-Kubernetes owner contract: `shardpost/telemetry-patch.yaml` and
-`reports/2026-09-15-imapcephpoc-observability.md`.
-
+- Rate queries use a window of at least four minutes, which covers
+  several scrapes. Missing POP3 or error series mean no traffic of that
+  kind; do not set them to zero artificially.
+- Replacing a collector's configuration file does not restart the
+  collector. After changing a filter, recreate the collector and check
+  with a synthetic trace that the filter works; until then it exports
+  unfiltered traces. Traces that are already stored are not cleaned up
+  retroactively.
+- A complete acceptance finds one fresh, real trace in the trace store and
+  checks that it carries none of the user, mailbox and peer attributes
+  named above.
 
 ## Structured session logs from 0.11.3
 

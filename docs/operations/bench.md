@@ -92,7 +92,7 @@ Delete the bench pools when the measurement is done.
 
 ## Bench pools
 
-The pools mirror the production layout of the croessner overlay: the
+The pools mirror the layout of the overlay in `deploy/overlays`: the
 index pool replicated with size 3, the data pool erasure coded 2+1, both
 with failure domain host on the device class `rgw` (OSD 3/4/5), where the
 production CRUSH rules `shardpost-index-200gb` and
@@ -102,8 +102,8 @@ rule for each bench pool with that failure domain and device class.
 and the bench credentials (below):
 
 ```bash
-kubectl --context croessner apply -f hack/bench-pools.yaml
-kubectl --context croessner -n rook-ceph get cephblockpool shardpost-load-index shardpost-load-data shardpost-load-system
+kubectl --context my-cluster apply -f hack/bench-pools.yaml
+kubectl --context my-cluster -n rook-ceph get cephblockpool shardpost-load-index shardpost-load-data shardpost-load-system
 ```
 
 `shardpost-load-system` is the bench system pool, replicated like the
@@ -160,7 +160,7 @@ Delete them afterwards, with everything the bench wrote and the bench
 credentials:
 
 ```bash
-kubectl --context croessner delete -f hack/bench-pools.yaml
+kubectl --context my-cluster delete -f hack/bench-pools.yaml
 # without Rook (needs mon_allow_pool_delete):
 ceph osd pool rm shardpost-load-index shardpost-load-index --yes-i-really-really-mean-it
 ceph osd pool rm shardpost-load-data shardpost-load-data --yes-i-really-really-mean-it
@@ -207,9 +207,9 @@ competes with the mail service for them.
   sets the names itself. Compare them:
 
   ```bash
-  cm=$(kubectl --context croessner -n shardpost get deployment shardpost-server \
+  cm=$(kubectl --context my-cluster -n shardpost get deployment shardpost-server \
     -o jsonpath='{.spec.template.spec.volumes[?(@.name=="server-config")].configMap.name}')
-  kubectl --context croessner -n shardpost get configmap "$cm" -o jsonpath='{.data.server\.yaml}' \
+  kubectl --context my-cluster -n shardpost get configmap "$cm" -o jsonpath='{.data.server\.yaml}' \
     | sed -n '/^ceph:/,/^[a-z]/p'
   grep -A1 -E 'CEPH_(INDEX|DATA)_POOL' hack/bench-job.yaml
   ```
@@ -226,8 +226,8 @@ competes with the mail service for them.
   the run:
 
   ```bash
-  kubectl --context croessner -n shardpost get networkpolicy
-  kubectl --context croessner get globalnetworkpolicies.crd.projectcalico.org 2>/dev/null
+  kubectl --context my-cluster -n shardpost get networkpolicy
+  kubectl --context my-cluster get globalnetworkpolicies.crd.projectcalico.org 2>/dev/null
   ```
 
 ## Watching and stopping
@@ -245,7 +245,7 @@ their usual values, `ceph -s` reports slow ops, or the mail service
 slows down:
 
 ```bash
-kubectl --context croessner -n shardpost delete job shardpost-bench
+kubectl --context my-cluster -n shardpost delete job shardpost-bench
 ```
 
 The pod gets SIGTERM; `populate` stops after the deliveries in flight,
@@ -264,12 +264,12 @@ match the production configuration; `server.fts_shards` is the default
 (16) there as here.
 
 ```bash
-kubectl --context croessner -n shardpost apply -f hack/bench-job.yaml
-kubectl --context croessner -n shardpost logs -f job/shardpost-bench -c populate
-kubectl --context croessner -n shardpost logs job/shardpost-bench -c measure \
+kubectl --context my-cluster -n shardpost apply -f hack/bench-job.yaml
+kubectl --context my-cluster -n shardpost logs -f job/shardpost-bench -c populate
+kubectl --context my-cluster -n shardpost logs job/shardpost-bench -c measure \
   | sed -n '/^{$/,$p' > measure.json
-kubectl --context croessner -n shardpost logs job/shardpost-bench -c measure | grep -v '^{"time"'
-kubectl --context croessner -n shardpost delete job shardpost-bench
+kubectl --context my-cluster -n shardpost logs job/shardpost-bench -c measure | grep -v '^{"time"'
+kubectl --context my-cluster -n shardpost delete job shardpost-bench
 ```
 
 `populate` resumes where it stopped: delete the Job and apply it again;
@@ -372,7 +372,7 @@ cannot add up to the operations of a delivery.
 
 The plain corpus is natural vocabulary only, and its dictionary grows
 sublinearly. Real accounts grow by about 280 dictionary keys per message
-(the largest account on croessner, 36 000 messages), because
+(an account of 36 000 messages), because
 identifiers — tracking tokens, hashes, base64, the signatures of
 forwarded and bounced headers — are new in every message. The
 measurement of the dictionary (temp/13 §7) therefore runs on
@@ -401,10 +401,10 @@ measurement of the dictionary (temp/13 §7) therefore runs on
 the production cluster — director or LMTP listener, recipient check,
 quota, Sieve, push, full-text index — `shardpost-load` delivers the same
 generated messages over LMTP into one test account (for example
-`rbdpoc2@exampleserver.de`):
+`user@example.org`):
 
 ```sh
-shardpost-load -lmtp <lmtp host>:24 -corpus ids -rcpt rbdpoc2@exampleserver.de \
+shardpost-load -lmtp <lmtp host>:24 -corpus ids -rcpt test@example.org \
   -count 36000 -seed 1 -rate 20 -parallel 4
 ```
 

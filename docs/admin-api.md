@@ -1038,8 +1038,8 @@ The component `deploy/components/admin-mtls` (active in the
   role `diagnose`. Further clients each get their own `Certificate` with
   `usages: [client auth]` and an entry in `admin.clients`.
 - NetworkPolicy `shardpost-admin-ingress`: port 8443 only for pods in the
-  namespace `shardpost` with the label
-  `shardpost.roessner-net.de/admin-client: "true"`.
+  namespace `shardpost` with the `admin-client` label that the component's
+  NetworkPolicy selects.
 
 Calling it from such a pod with the client secret mounted:
 

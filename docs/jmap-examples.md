@@ -1,18 +1,16 @@
 # JMAP by example: sending and receiving
 
-A real exchange recorded on 2026-09-28 against the production endpoint
-`https://mail.roessner-net.de` (HAProxy → nauthilus-director → ShardPost
-0.33.0) between the test accounts `rbdpoc1@exampleserver.de` and
-`rbdpoc2@exampleserver.de`. The bodies are exactly what went over the
-wire, pretty-printed; the message itself was deleted afterwards. The
+A real exchange recorded on 2026-09-28 against a running installation
+(HAProxy → nauthilus-director → ShardPost 0.33.0) between two test
+accounts. The bodies are what went over the wire, pretty-printed and with
+the account names replaced; the message itself was deleted afterwards. The
 German message text is the literal test data. For what each method
 supports see [JMAP](jmap.md).
 
 Every call is one `POST /jmap/api/` with HTTP authentication. The
-recording used Basic; since the same day the public endpoint takes only
-`Authorization: Bearer` (OAuth), and password logins run through a
-port-forward to ShardPost (`hack/jmapbase.py`). The body names the capabilities it uses in
-`using` and carries a list of method calls, each a triple of method
+recording used Basic; an endpoint behind the Director can
+also require `Authorization: Bearer` (OAuth). The body names the
+capabilities it uses in `using` and carries a list of method calls, each a triple of method
 name, arguments and a call id that the matching response repeats. The
 account id is the account name, the mailbox and identity ids come from
 `Mailbox/get` and `Identity/get` (not shown).
@@ -41,7 +39,7 @@ One request with two calls:
     [
       "Email/set",
       {
-        "accountId": "rbdpoc1@exampleserver.de",
+        "accountId": "alice@example.org",
         "create": {
           "draft": {
             "mailboxIds": {
@@ -53,19 +51,19 @@ One request with two calls:
             },
             "from": [
               {
-                "name": "rbdpoc1",
-                "email": "rbdpoc1@exampleserver.de"
+                "name": "Alice",
+                "email": "alice@example.org"
               }
             ],
             "to": [
               {
-                "email": "rbdpoc2@exampleserver.de"
+                "email": "bob@example.org"
               }
             ],
             "subject": "JMAP-Demo 891ecb",
             "bodyValues": {
               "body": {
-                "value": "Hallo rbdpoc2,\r\ndiese Nachricht wurde per JMAP verschickt.\r\n"
+                "value": "Hallo Bob,\r\ndiese Nachricht wurde per JMAP verschickt.\r\n"
               }
             },
             "textBody": [
@@ -82,7 +80,7 @@ One request with two calls:
     [
       "EmailSubmission/set",
       {
-        "accountId": "rbdpoc1@exampleserver.de",
+        "accountId": "alice@example.org",
         "create": {
           "send": {
             "identityId": "I8ec71376cc368ff4",
@@ -133,7 +131,7 @@ what moved.
         "notCreated": {},
         "notUpdated": {},
         "notDestroyed": {},
-        "accountId": "rbdpoc1@exampleserver.de",
+        "accountId": "alice@example.org",
         "oldState": "196",
         "newState": "197",
         "destroyed": []
@@ -146,7 +144,7 @@ what moved.
         "created": {
           "send": {
             "deliveryStatus": {
-              "rbdpoc2@exampleserver.de": {
+              "bob@example.org": {
                 "smtpReply": "250 2.0.0 Ok: queued as 4htX8L0gltz1pk",
                 "delivered": "queued",
                 "displayed": "unknown"
@@ -156,12 +154,12 @@ what moved.
             "envelope": {
               "mailFrom": {
                 "parameters": null,
-                "email": "rbdpoc1@exampleserver.de"
+                "email": "alice@example.org"
               },
               "rcptTo": [
                 {
                   "parameters": null,
-                  "email": "rbdpoc2@exampleserver.de"
+                  "email": "bob@example.org"
                 }
               ]
             },
@@ -176,7 +174,7 @@ what moved.
         "notCreated": {},
         "notUpdated": {},
         "notDestroyed": {},
-        "accountId": "rbdpoc1@exampleserver.de",
+        "accountId": "alice@example.org",
         "oldState": "14",
         "newState": "15",
         "destroyed": []
@@ -193,7 +191,7 @@ what moved.
         "notCreated": {},
         "notUpdated": {},
         "notDestroyed": {},
-        "accountId": "rbdpoc1@exampleserver.de",
+        "accountId": "alice@example.org",
         "oldState": "197",
         "newState": "200",
         "destroyed": []
@@ -223,7 +221,7 @@ includes the decoded text.
     [
       "Email/query",
       {
-        "accountId": "rbdpoc2@exampleserver.de",
+        "accountId": "bob@example.org",
         "filter": {
           "inMailbox": "100d2e910326caf51eb460ff7ed54615"
         },
@@ -240,7 +238,7 @@ includes the decoded text.
     [
       "Email/get",
       {
-        "accountId": "rbdpoc2@exampleserver.de",
+        "accountId": "bob@example.org",
         "#ids": {
           "resultOf": "q",
           "name": "Email/query",
@@ -274,7 +272,7 @@ mean unread (`$seen` would mark it read).
     [
       "Email/query",
       {
-        "accountId": "rbdpoc2@exampleserver.de",
+        "accountId": "bob@example.org",
         "queryState": "40",
         "ids": [
           "8b3e5867996962e964a563b799358efc"
@@ -287,26 +285,26 @@ mean unread (`$seen` would mark it read).
     [
       "Email/get",
       {
-        "accountId": "rbdpoc2@exampleserver.de",
+        "accountId": "bob@example.org",
         "state": "40",
         "list": [
           {
             "bodyValues": {
               "1": {
-                "value": "Hallo rbdpoc2,\r\ndiese Nachricht wurde per JMAP verschickt.\r\n",
+                "value": "Hallo Bob,\r\ndiese Nachricht wurde per JMAP verschickt.\r\n",
                 "isEncodingProblem": false,
                 "isTruncated": false
               }
             },
             "from": [
               {
-                "name": "rbdpoc1",
-                "email": "rbdpoc1@exampleserver.de"
+                "name": "Alice",
+                "email": "alice@example.org"
               }
             ],
             "id": "8b3e5867996962e964a563b799358efc",
             "keywords": {},
-            "preview": "Hallo rbdpoc2, diese Nachricht wurde per JMAP verschickt.",
+            "preview": "Hallo Bob, diese Nachricht wurde per JMAP verschickt.",
             "receivedAt": "2026-09-28T06:53:43Z",
             "subject": "JMAP-Demo 891ecb",
             "textBody": [
@@ -326,7 +324,7 @@ mean unread (`$seen` would mark it read).
             "to": [
               {
                 "name": null,
-                "email": "rbdpoc2@exampleserver.de"
+                "email": "bob@example.org"
               }
             ]
           }
