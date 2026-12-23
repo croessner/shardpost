@@ -21,7 +21,6 @@
 0 issues across the whole tree without any `//nolint`; `make test-docker`
 passes with `-race` in all 17 test packages. The lint-driven refactorings were
 reviewed against the state before the cleanup for behavioral equivalence.
-For the live acceptance see [report 0.13.0](../reports/2026-09-18-shardpost-0.13.0.md).
 
 ## Previous status: ShardPost 0.12.0, 2026-09-16
 
@@ -31,7 +30,7 @@ new and old config variables, precedence rules, the OTel service identity and
 IMAP ID. Runtime checks confirmed the binary aliases, the configuration and the
 new helper path. After the rollout, both test accounts passed public IMAP and
 ManageSieve including the ShardPost identity, TLS, login and complete log
-correlation. See the [release report](../reports/2026-09-16-shardpost.md).
+correlation.
 
 ## Previous logging acceptance 0.11.3, 2026-09-16
 
@@ -43,16 +42,14 @@ new debug events. `config check` passed in the finished runtime image.
 
 After the rollout, both test accounts passed public IMAP and ManageSieve:
 TLS, login, NOOP and logout as well as log correlation including the public
-client IP. Two replicas were Ready, with no restarts. See the
-[release evidence](../reports/2026-09-16-logging.md).
+client IP. Two replicas were Ready, with no restarts.
 
 This version did not re-run all historical load, RADOS abort and
 conformance suites. A green logging test does not replace them.
 
 ## Last documented conformance status
 
-The [report up to 0.11.2](../reports/2026-09-16-sieve-conformance-fixes.md)
-and [hack/conformance.md](../../hack/conformance.md) document, for
+[hack/conformance.md](../../hack/conformance.md) documents, for
 Pigeonhole, 139 passed, 0 failed and 9 explicitly excluded
 files out of 148. Exclusions do not count as passed. When error counts are
 involved, the adapter compares absence of errors against presence of errors,

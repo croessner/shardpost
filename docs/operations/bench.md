@@ -92,7 +92,7 @@ Delete the bench pools when the measurement is done.
 
 ## Bench pools
 
-The pools mirror the layout of the overlay in `deploy/overlays`: the
+The pools mirror a common layout: the
 index pool replicated with size 3, the data pool erasure coded 2+1, both
 with failure domain host on the device class `rgw` (OSD 3/4/5), where the
 production CRUSH rules `shardpost-index-200gb` and

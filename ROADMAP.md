@@ -253,11 +253,7 @@ Extprograms (`vnd.dovecot.pipe`, `filter`, `execute`) are implemented,
 with a limited number of invocations, immutable program names, fixed arguments
 and explicit approval of additional script arguments. Failing pipes
 preserve the message; filter and header changes stay in script order.
-The details of the review fixes, the tests and the rollout are in the
-[acceptance report 0.11.0](docs/reports/2026-09-16-extprograms.md).
-
-The earlier acceptance of 0.10.1 remains documented in the
-[report from September 15](docs/reports/2026-09-15-imapsieve.md).
+The acceptance of 0.11.0 followed on 2026-09-16, that of 0.10.1 on 2026-09-15.
 Remaining general conformance gaps are not a full release of all
 Sieve extensions. extlists, replace/enclose and `vnd.dovecot.report`
 stay outside this stage.
@@ -269,7 +265,7 @@ parser validation, vacation and SMTP details, byte regex and multiscript/flags
 isolation. Linux Sieve: 139 passed, 0 failed, 9 explicitly
 delimited exceptions; the full Linux race tests of the server passed.
 The additional HTTP 204 bug found in production in the learning helper is
-fixed in 0.11.2. [Fixes and release evidence](docs/reports/2026-09-16-sieve-conformance-fixes.md).
+fixed in 0.11.2.
 
 ## Stage 6: JMAP in Full – in progress
 

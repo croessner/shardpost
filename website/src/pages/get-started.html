@@ -54,8 +54,8 @@ done</code></pre>
 <p>A new cluster with a system pool is prepared with <code>shardpost system init</code>; see <a href="/docs/man/shardpost-system/">shardpost-system(1)</a>. The <a href="/docs/storage-guide/#2-the-pools-of-shardpost-and-why-there-are-three">storage guide</a> explains why there are three pools, and <a href="/docs/operations/#pools">Pools</a> how to size them.</p>
 
 <h2 id="kubernetes">Kubernetes with Rook</h2>
-<p>The repository carries Kustomize manifests under <code>deploy/</code>, among them a base with the server deployment, service, PodDisruptionBudget, scrub CronJob and the Rook pools and cephx client, components for Nauthilus, admin mTLS, the import sidecar, JMAP push workers and job runners, and the overlays of the reference installation.</p>
-<div class="note warn"><strong>Not a template as it is.</strong> The base and the <code>croessner</code> overlay contain static test credentials; they are not meant for a publicly reachable service. The overlay <code>croessner-nauthilus</code> is the operational profile of the reference installation and names its own secrets, certificates and services. Write an overlay of your own for your cluster.</div>
+<p>The repository carries Kustomize manifests under <code>deploy/</code>, among them a base with the server deployment, service, PodDisruptionBudget, scrub CronJob and the Rook pools and cephx client, components for Nauthilus, admin mTLS, the import sidecar, JMAP push workers and job runners, and an example overlay that puts them together.</p>
+<div class="note warn"><strong>Copy it, then adapt it.</strong> The base contains static test credentials; it is not meant for a publicly reachable service. The overlay <code>deploy/overlays/example</code> replaces them with Nauthilus and secret files. Copy it, put in your own names and addresses, and create the secrets it refers to.</div>
 <p>Read <a href="/docs/operations/">Operations and releases</a> before the first rollout: dependencies, a read-only first diagnosis, the release procedure and rollback.</p>
 
 <h2 id="native">Natively with systemd</h2>

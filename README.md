@@ -93,10 +93,11 @@ dependencies, or an explicitly isolated test profile.
 
 ## Operational Profile and Current Evidence
 
-The operational profile is `deploy/overlays/croessner-nauthilus`. The base
-profile and `croessner` contain static test credentials; they are not a template
-for a publicly reachable production service. The Makefile explicitly uses the operational profile as its default;
-for isolated test environments, override the overlay deliberately.
+`deploy/overlays/example` shows how an installation is put together from the
+base and the components. The base profile contains static test credentials; it
+is not a template for a publicly reachable production service. `make deploy`
+has no default target: name your cluster and overlay with `CONTEXT` and
+`OVERLAY`, or set them in `local.mk`, which git ignores.
 
 On 2026-09-18, **ShardPost 0.13.0** was moved into the namespace `shardpost`
 with the pools `shardpost-index`/`shardpost-data` (object-by-object verified
@@ -104,8 +105,6 @@ copy). Direct and Director acceptance runs (IMAP, LMTP, ManageSieve, Sieve,
 IMAPSIEVE) passed for both test accounts; imaptest unchanged apart from the
 known `fetch-envelope` case. `make lint` reports 0 issues.
 This is a dated acceptance record, not a continuous status display.
-Details: [ShardPost 0.13.0](docs/reports/2026-09-18-shardpost-0.13.0.md),
-previously [0.12.0](docs/reports/2026-09-16-shardpost.md).
 
 The [quality overview](docs/development/quality.md) distinguishes current tests
 from older conformance results and from explicitly excluded cases. The

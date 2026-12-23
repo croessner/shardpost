@@ -4,8 +4,8 @@
 
 ## Dependencies and responsibility boundaries
 
-The active profile is `deploy/overlays/croessner-nauthilus`; since 0.13.0 the
-namespace and the deployment are named `shardpost` and `shardpost-server`. The profile expects Rook
+`deploy/overlays/example` is the starting point for your own overlay; the
+namespace and the deployment are named `shardpost` and `shardpost-server`. It expects Rook
 pools and cephx access, cert-manager/TLS, Nauthilus backchannel access,
 director backend access and the configured learning and relay services.
 None of this is required by the server itself; see
@@ -16,9 +16,9 @@ The server reads Rook access with restricted RBAC. Renaming the
 application changes pools, certificate names and director routes only together
 with a data copy; see [naming migration](../decisions/project-name.md).
 
-The base overlay uses static test credentials. `make deploy` selects the
-`croessner-nauthilus` operational profile. Even so, verify the intended target
-before applying. `make undeploy` also deletes Rook resources
+The base uses static test credentials. `make deploy` applies the overlay named
+by `OVERLAY` to the cluster named by `CONTEXT`; both can stand in `local.mk`,
+which git ignores. Verify the intended target before applying. `make undeploy` also deletes Rook resources
 and must not be used as a rollback.
 
 ## Read-only first diagnosis
@@ -994,9 +994,8 @@ configuration key refuses to start (the configuration is read strictly).
   shrinks nothing, at the price of posting and header objects that may
   grow up to the same count. Use it when the way back takes longer.
 
-**The overlay in `deploy/overlays`.** It sets `fts.shards_max: 128` since V0
-(2026-10-03), when that cap applied to the dictionary of the largest
-account (S/D/H 32/128/1). From 0.49.0 on the same value is the default
+**An overlay that sets `fts.shards_max: 128`** for the dictionary of a
+large account, as was needed before 0.49.0: from 0.49.0 on the same value is the default
 and bounds S and H only; D is bounded by `fts.dict_shards_max` (512 by
 default, no overlay entry needed). Keep `fts.shards_max: 128` in the
 overlay: it is the default anyway, and it is measure b for a way back
@@ -1505,7 +1504,7 @@ then run `system_job '["system", "init", "--pool", "shardpost-system"]'`
 before any server, and set `CEPH_SYSTEM_POOL` to `shardpost-system` on
 the server, the push worker and the scrub CronJob (or `ceph.system_pool`
 in `server.yaml` for a process whose env list an overlay replaces, as
-the overlay `croessner-nauthilus` does for the server; check what each one gets
+the overlay `example` does for the server; check what each one gets
 with `kubectl kustomize <overlay> | grep -A1 CEPH_SYSTEM_POOL` and the
 `server.yaml`). A server with
 `ceph.system_pool` on a pool without the init refuses to start, naming
@@ -1538,7 +1537,7 @@ queue. The steps:
    every one of them.
 4. Look at how the overlay hands the system pool to each process, so
    that the switch in the window reaches all three. In
-   `deploy/overlays/croessner-nauthilus` the server takes its
+   `deploy/overlays/example` the server takes its
    configuration from `server.yaml` only: a later patch replaces the
    server container's env list, so a `CEPH_SYSTEM_POOL` env patch for
    the server has no effect there. The push worker and the scrub
@@ -1546,8 +1545,8 @@ queue. The steps:
    Check both before the window:
 
    ```bash
-   kubectl kustomize deploy/overlays/croessner-nauthilus | grep -A1 CEPH_SYSTEM_POOL
-   grep -n system_pool deploy/overlays/croessner-nauthilus/server.yaml
+   kubectl kustomize <overlay> | grep -A1 CEPH_SYSTEM_POOL
+   grep -n system_pool <overlay>/server.yaml
    ```
 
 **In the window:**
@@ -1593,7 +1592,7 @@ queue. The steps:
    ```
 
    For the push worker and the CronJob, `CEPH_SYSTEM_POOL` as a patch in
-   `deploy/overlays/croessner-nauthilus/kustomization.yaml`:
+   your overlay's `kustomization.yaml`:
 
    ```yaml
    - patch: |
@@ -1631,9 +1630,9 @@ queue. The steps:
    the env, the server in its ConfigMap) and look at the diff:
 
    ```bash
-   kubectl kustomize deploy/overlays/croessner-nauthilus | grep -A1 CEPH_SYSTEM_POOL
-   kubectl kustomize deploy/overlays/croessner-nauthilus | grep 'system_pool:'
-   kubectl --context my-cluster diff -k deploy/overlays/croessner-nauthilus
+   kubectl kustomize <overlay> | grep -A1 CEPH_SYSTEM_POOL
+   kubectl kustomize <overlay> | grep 'system_pool:'
+   kubectl --context my-cluster diff -k <overlay>
    ```
 
 5. Start again: the apply brings the servers and the push worker back to
@@ -1661,7 +1660,7 @@ queue. The steps:
      `hack/learning-smoke.sh`;
    - an LMTP delivery and a JMAP upload;
    - `system_job '["system", "verify", "--source-only"]'` (exit 0).
-7. A report under `docs/reports/<date>-system-pool-cutover.md`.
+7. A dated report of the run, with the migrate report of step 3.
 
 **After seven days or more,** once the owner confirmed it, delete the
 quarantine: `system_job '["system", "cleanup", "--run", "<run>",

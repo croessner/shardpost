@@ -20,23 +20,22 @@ spec:
             - name: SHARDPOST_ADMIN_SOCKET
               value: /run/shardpost/admin.sock
             - name: SHARDPOST_MIGRATE_SOURCE_ADDR
-              value: "192.168.0.2:993"
+              value: "imap.example.org:993"
             - name: SHARDPOST_MIGRATE_SOURCE_TLS
               value: implicit
             - name: SHARDPOST_MIGRATE_SOURCE_SERVER_NAME
-              value: mail.roessner-net.de
+              value: imap.example.org
             - name: SHARDPOST_MIGRATE_MASTER_USER
               value: nauthilus-director
             - name: SHARDPOST_MIGRATE_PASSWORD_FILE
               value: /secrets/migrate-source/password
-            # ManageSieve of mailstack1 (director backend mailstack1-sieve):
-            # STARTTLS behind the load balancer, PROXY header required.
+            # ManageSieve of the source; PROXY "true" sends a PROXY header first.
             - name: SHARDPOST_MIGRATE_SIEVE_ADDR
-              value: "192.168.0.2:34190"
+              value: "imap.example.org:4190"
             - name: SHARDPOST_MIGRATE_SIEVE_TLS
               value: starttls
             - name: SHARDPOST_MIGRATE_SIEVE_SERVER_NAME
-              value: mail.roessner-net.de
+              value: imap.example.org
             - name: SHARDPOST_MIGRATE_SIEVE_PROXY
               value: "true"
           resources:

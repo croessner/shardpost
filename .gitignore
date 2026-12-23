@@ -9,6 +9,9 @@
 __pycache__/
 *.pyc
 
+# Cluster and overlay of this checkout (Makefile)
+/local.mk
+
 # Local build output
 /shardpost
 /shardpostctl

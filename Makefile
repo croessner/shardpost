@@ -2,8 +2,12 @@ IMAGE      ?= docker.io/chrroessner/shardpost
 TOOLS      ?= docker.io/chrroessner/shardpost-tools
 TAG        ?= 0.55.1
 TOOLS_TAG  ?= 0.13.0
-CONTEXT    ?= croessner
-OVERLAY    ?= deploy/overlays/croessner-nauthilus
+# Your cluster and overlay: pass CONTEXT and OVERLAY, or set them in local.mk,
+# which git ignores. There is no default, so that nothing reaches a cluster
+# by accident.
+-include local.mk
+KUBECTL     = kubectl --context $(or $(CONTEXT),$(error set CONTEXT to the kubectl context of your cluster))
+OVERLAY_DIR = $(or $(OVERLAY),$(error set OVERLAY to your overlay, see deploy/overlays/example))
 
 GOLANGCI_LINT_VERSION := 2.13.2
 OAPI_CODEGEN          := go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.0
@@ -26,17 +30,17 @@ push:
 	docker push $(TOOLS):$(TOOLS_TAG)
 
 deploy:
-	kubectl --context $(CONTEXT) apply -k $(OVERLAY)
+	$(KUBECTL) apply -k $(OVERLAY_DIR)
 
 undeploy:
-	kubectl --context $(CONTEXT) delete -k $(OVERLAY)
+	$(KUBECTL) delete -k $(OVERLAY_DIR)
 
 status:
-	kubectl --context $(CONTEXT) -n rook-ceph get cephblockpool shardpost-index shardpost-data cephclient shardpost
-	kubectl --context $(CONTEXT) -n shardpost get pods,svc
+	$(KUBECTL) -n rook-ceph get cephblockpool shardpost-index shardpost-data cephclient shardpost
+	$(KUBECTL) -n shardpost get pods,svc
 
 logs:
-	kubectl --context $(CONTEXT) -n shardpost logs -l app.kubernetes.io/name=shardpost-server --tail=100 -f
+	$(KUBECTL) -n shardpost logs -l app.kubernetes.io/name=shardpost-server --tail=100 -f
 
 # The admin API code is generated from the OpenAPI contract; the
 # generator runs outside the vendor tree (module mode, needs the network).

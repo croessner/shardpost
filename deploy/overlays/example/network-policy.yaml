@@ -32,8 +32,7 @@ spec:
         - {protocol: TCP, port: 2424}
         - {protocol: TCP, port: 1110}
         - {protocol: TCP, port: 1995}
-    # JMAP arrives from the director (mail.roessner-net.de). It is
-    # PROXY-trusted: no other source may reach this port, apart from the
+    # JMAP arrives from the director. It is PROXY-trusted: no other source may reach this port, apart from the
     # operator's protocol test workloads.
     - from:
         - namespaceSelector:

@@ -5,12 +5,6 @@ metadata:
 spec:
   template:
     spec:
-      hostAliases:
-        - ip: "192.168.0.2"
-          hostnames: ["relay.roessner-net.de"]
-        # LDAP provider over the VLAN (like Nauthilus), for the over-quota flag.
-        - ip: "192.168.0.101"
-          hostnames: ["ldap.roessner-net.de"]
       containers:
         - name: server
           env:
@@ -18,12 +12,12 @@ spec:
               value: nauthilus
             - name: NAUTHILUS_TRANSPORT
               value: grpc
-            # doppelgaenger-grpc sidecar in front of the Nauthilus authority;
-            # public TLS certificate for login.authserv.me (system roots).
+            # Address of the Nauthilus authority listener, and the name its
+            # TLS certificate carries. Set both in your overlay.
             - name: NAUTHILUS_GRPC_ADDR
               value: nauthilus-service.auth.svc.cluster.local:8444
             - name: NAUTHILUS_GRPC_SERVER_NAME
-              value: login.authserv.me
+              value: auth.example.org
             # Backchannel caller authentication: OIDC client_credentials.
             - name: NAUTHILUS_OIDC_TOKEN_URL
               valueFrom:
@@ -53,14 +47,12 @@ spec:
             # Credentials only over TLS (the director uses STARTTLS).
             - name: INSECURE_AUTH
               value: "false"
-            # Outbound relay for Sieve redirect/vacation: the mailstack
-            # VLAN proxy allows only the Kubernetes nodes and preserves the
-            # client IP. STARTTLS and the public-CA hostname check are required;
-            # the relay does not use SMTP AUTH.
+            # Outbound relay for Sieve redirect/vacation, for example
+            # SwitchPost. STARTTLS and the hostname check are required.
             - name: SMTP_RELAY_ADDR
-              value: relay.roessner-net.de:25025
+              value: relay.example.org:25
             - name: SMTP_RELAY_SERVER_NAME
-              value: relay.roessner-net.de
+              value: relay.example.org
             - name: SMTP_RELAY_STARTTLS
               value: "true"
           volumeMounts:

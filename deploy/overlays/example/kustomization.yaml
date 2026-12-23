@@ -1,21 +1,23 @@
-# The croessner overlay with Nauthilus authentication and the director
-# master user. Apply this instead of ../croessner once the two Secrets
-# named in ../../components/nauthilus exist in the namespace.
+# Example of an overlay for your own installation: Nauthilus for logins,
+# nauthilus-director in front, JMAP with push. Copy this directory, best into
+# a private repository, then replace the example.org names in server.yaml and
+# pin the image you tested. It is a starting point and does not run as it is:
+# the Secrets named in the components and in configuration-patch.json have to
+# exist first.
+#
+#   kubectl kustomize <your overlay>                    # what would be applied
+#   kubectl --context <cluster> diff -k <your overlay>  # what would change
+#   make deploy CONTEXT=<cluster> OVERLAY=<your overlay>
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - ../croessner
+  - ../../base
   - network-policy.yaml
   - jmap.yaml
-  - mcp.yaml
 components:
   - ../../components/nauthilus
-  - ../../components/quota-ldap-renew
   - ../../components/admin-mtls
-  - ../../components/import-sidecar
   - ../../components/jmap-push
-# Pinned here as well: the import sidecar of the component above is added
-# after ../croessner has pinned its images.
 images:
   - name: docker.io/chrroessner/shardpost
     newTag: 0.55.1
@@ -25,16 +27,9 @@ configMapGenerator:
     namespace: shardpost
     files:
       - server.yaml
-  # Scripts that run after every account's own Sieve script (sieve.after_dir).
-  - name: shardpost-sieve-after
-    namespace: shardpost
-    files:
-      - sieve-after/50-public-folders.sieve
 patches:
-  # System pool (B11, 0.51.0): the store-wide namespaces moved to
-  # shardpost-system on 2026-10-02 (run 00720635caff). The server reads it
-  # from server.yaml; the push worker and the scrub CronJob take it from the
-  # environment, which wins over server.yaml.
+  # The server reads the system pool from server.yaml; the push worker and the
+  # scrub CronJob take it from the environment.
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
@@ -64,8 +59,6 @@ patches:
                     env:
                       - name: CEPH_SYSTEM_POOL
                         value: shardpost-system
-                      # R3 (2026-10-05): a scrub without --batch reads
-                      # the orphan source from here.
                       - name: SCRUB_ORPHAN_SOURCE
                         value: intents
   - path: configuration-patch.json

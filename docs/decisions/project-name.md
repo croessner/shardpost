@@ -56,8 +56,8 @@ service `shardpost`, pools `shardpost-index`/`shardpost-data` (copied with
 director shard `shardpost`, OIDC client `shardpost-service`, LDAP health
 account `mail_health_shardpost` and the SOPS file `shardpost.sops.yaml` of
 the test accounts. Only the logins of the test accounts and the account
-namespaces in RADOS remain unchanged. The procedure and the evidence are in
-report [2026-09-18-shardpost-0.13.0](../reports/2026-09-18-shardpost-0.13.0.md).
+namespaces in RADOS remain unchanged. The move took place with 0.13.0 on
+2026-09-18.
 
 The metric families `imapceph_*` and `imap_*` remain stable as an existing
 monitoring API. Since 0.13.0, `telemetry.service_name` is `shardpost` in the
@@ -80,5 +80,4 @@ were not changed.
 
 Verification: a full Linux build/race suite, old and new CLI configuration,
 protocol identity, unchanged monitoring contracts and a real login of
-both test accounts over IMAP and ManageSieve. The concrete production
-evidence is in the [release report](../reports/2026-09-16-shardpost.md).
+both test accounts over IMAP and ManageSieve.

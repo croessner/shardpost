@@ -174,17 +174,17 @@ func TestServeWithoutWorkers(t *testing.T) {
 	}
 }
 
-// TestRunnerWithCroessnerConfigmap: the runner starts with the
-// configmap of the croessner overlay as its configuration, without the
-// TLS, VAPID, Nauthilus and other secrets that configmap names in the
+// TestRunnerWithOverlayConfigmap: the runner starts with the
+// configmap of the example overlay as its configuration, without the
+// TLS, VAPID and Nauthilus secrets that configmap names in the
 // file system: it reads the servers' configuration but touches none of
 // those.
-func TestRunnerWithCroessnerConfigmap(t *testing.T) {
+func TestRunnerWithOverlayConfigmap(t *testing.T) {
 	if os.Getenv("SHARDPOST_TEST_CEPH_MON") == "" {
 		t.Skip("no test cluster (run through hack/ceph-test-cluster.sh, as make test-docker does)")
 	}
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "overlays", "croessner-nauthilus", "server.yaml"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "overlays", "example", "server.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,12 +196,20 @@ func TestRunnerWithCroessnerConfigmap(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The runner sends delayed submissions and redirects, so it reads the
+	// relay's password, unlike the secrets above.
+	relayPassword := filepath.Join(dir, "relay-password")
+	if err := os.WriteFile(relayPassword, []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	// The cluster and the health port of this test; everything else as
 	// the configmap says (unknown paths included).
 	for k, v := range map[string]string{
 		"CEPH_USER": "admin", "CEPH_KEY": os.Getenv("SHARDPOST_TEST_CEPH_KEY"), "CEPH_MON_HOST": os.Getenv("SHARDPOST_TEST_CEPH_MON"),
 		"CEPH_INDEX_POOL": os.Getenv("SHARDPOST_TEST_CEPH_INDEX_POOL"), "CEPH_DATA_POOL": os.Getenv("SHARDPOST_TEST_CEPH_DATA_POOL"),
 		"CEPH_SYSTEM_POOL": os.Getenv("SHARDPOST_TEST_CEPH_SYSTEM_POOL"), "HTTP_ADDR": freeAddr(t),
+		"SMTP_RELAY_PASSWORD_FILE": relayPassword, "JMAP_SUBMISSION_PASSWORD_FILE": relayPassword,
 	} {
 		t.Setenv(k, v)
 	}

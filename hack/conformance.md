@@ -96,8 +96,7 @@ and two invalid historical crash scenarios. Compiler rejection,
 error paths and flag isolation are additionally checked separately.
 
 For error counts, the adapter still compares error-free against
-error state, not the exact number of Dovecot diagnostics. Details and
-evidence are in the [fix report](../docs/reports/2026-09-16-sieve-conformance-fixes.md).
+error state, not the exact number of Dovecot diagnostics.
 Exclusions never count as passed. The full Sieve run no longer needs
 the CPU test to be excluded. Platform reference: Linux with `TZ=UTC`;
 the unmodified extprograms test programs expect Linux shell behavior.
@@ -117,8 +116,7 @@ Pigeonhole: **127 passed, 20 failed, 1 separately checked
 CPU limit file out of 148**. All ten extprograms files pass.
 The 20 remaining failures still concern extensions that are not implemented
 and existing general deviations; this is not a full
-Sieve conformance sign-off. The raw logs and the detailed assessment are
-in the [acceptance report](../docs/reports/2026-09-16-extprograms.md).
+Sieve conformance sign-off.
 
 The CPU limit test was run separately, aborted after a 20 second outer time limit,
 and did not pass.

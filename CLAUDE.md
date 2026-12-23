@@ -4,7 +4,7 @@
 
 All documentation in this repository is written in English. This covers
 `README.md`, `ARCHITECTURE.md`, `ROADMAP.md`, everything under `docs/`
-(including reports, review notes and archived snapshots), the manual
+(including review notes and archived snapshots), the manual
 pages under `docs/man/`, comments inside documentation code blocks, and
 Mermaid diagram labels.
 

@@ -13,7 +13,7 @@ spec:
             - name: JMAP_PUSH_VAPID_KEY_FILE
               value: /secrets/jmap-vapid/vapid.pem
             - name: JMAP_PUSH_VAPID_SUBJECT
-              value: mailto:postmaster@roessner-net.de
+              value: mailto:postmaster@example.org
           volumeMounts:
             - name: jmap-vapid
               mountPath: /secrets/jmap-vapid

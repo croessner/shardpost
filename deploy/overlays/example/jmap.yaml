@@ -1,0 +1,15 @@
+# JMAP for the proxy in front of the servers. It connects with PROXY v2 and TLS
+# (internal CA, shardpost.shardpost.svc.cluster.local), as for IMAP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: shardpost-jmap
+  namespace: shardpost
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: shardpost-server
+  ports:
+    - name: jmap
+      port: 9443
+      targetPort: jmap

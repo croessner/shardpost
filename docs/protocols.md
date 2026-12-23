@@ -526,7 +526,7 @@ Execution:
 
 The Pigeonhole test suite runs 139 of 148 files successfully with 9
 excluded and none failing; see the
-[Sieve conformance report](reports/2026-09-16-sieve-conformance-fixes.md).
+[conformance results](../hack/conformance.md).
 
 ## IMAPSieve
 

@@ -1,13 +1,10 @@
-# Kustomize component: authenticate against Nauthilus (gRPC authority via
-# the doppelgaenger sidecar in namespace auth) instead of the static test-profile
+# Kustomize component: authenticate against Nauthilus (gRPC authority)
+# instead of the static test-profile
 # users, and accept nauthilus-director master-user logins.
 #
-# Requires two Secrets in the namespace, created by the handover targets
-# of the other repositories (never by hand, never in plain text here):
+# Requires two Secrets in the namespace, created outside git:
 #   shardpost-nauthilus-oidc   keys client-id, client-secret, token-url
-#                         (nauthilus-tests/kubernetes: make handover-shardpost)
 #   shardpost-director-backend key master-password
-#                         (kubernetes/director: make sync-shardpost-secrets)
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 patches:

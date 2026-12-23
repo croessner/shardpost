@@ -405,7 +405,7 @@ def docs_landing(nav_groups):
         f"{render_docnav(nav_groups, None)}</aside>"
         f'<article class="doc prose"><h2 id="reading-paths">Reading paths</h2>{paths}{"".join(cards)}'
         f'<h2 id="manual-pages">Manual pages</h2><ul class="man-list">{man_items}</ul>'
-        f'<p class="doc-source">Release reports, review rounds and the build-out history stay in the '
+        f'<p class="doc-source">Review rounds and the build-out history stay in the '
         f'<a href="{TREE}docs">repository</a>; the <a href="/docs/index/">documentation index</a> links them.</p>'
         "</article></div>"
     )

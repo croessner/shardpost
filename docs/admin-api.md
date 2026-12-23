@@ -1025,7 +1025,7 @@ leaves a fresh record without `stopped_at` for three minutes, so
 ## Cluster operation (mTLS)
 
 The component `deploy/components/admin-mtls` (active in the
-`croessner-nauthilus` overlay) provides the mTLS listener:
+`example` overlay) provides the mTLS listener:
 
 - A dedicated CA `shardpost-admin-ca` (cert-manager, bootstrapped via
   `shardpost-selfsigned`). It is deliberately separate from

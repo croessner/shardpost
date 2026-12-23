@@ -31,7 +31,7 @@ file that does not exist, or when any link of any page points at a
 missing page or heading.
 
 A new document appears on the site only when it is added to `DOCS`. The
-release reports, review rounds and history stay in the repository.
+review rounds and history stay in the repository.
 
 ## Privacy
 

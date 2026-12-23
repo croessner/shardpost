@@ -448,9 +448,9 @@ what to clean (chapter 5.5). Any storage error is answered
 What it costs: in layout 3 with one object of each kind, about 21 RADOS
 operations per delivery (10.3 reads, 10.4 writes, `TestHotPathOps` on the
 test cluster, [storage.md](storage.md#full-text-index-layout-3)); the
-bench measured 24.2 ([0.45.0 report](../reports/2026-10-02-shardpost-0.45.0.md)).
+bench measured 24.2 (0.45.0 report).
 In layout 2 it was 245.6, of which the full-text index made 225
-([R4 measurement](../reports/2026-10-02-r4-measurement.md)). The
+(R4 measurement). The
 full-text part of a layout 3 delivery is about `2·S + D + 1` operations
 (S posting objects, D dictionary objects), so a large, resharded account
 pays more per delivery than a small one.
@@ -461,7 +461,7 @@ pays more per delivery than a small one.
 
 - **Opening the account** costs nothing in Ceph by itself (`Store.User()`
   sends no operation); the account, its mailbox list and the INBOX state
-  cost 4 reads ([R4 measurement](../reports/2026-10-02-r4-measurement.md)).
+  cost 4 reads (R4 measurement).
 - **SELECT** reads the registry key of the name (cached for two seconds)
   and the header keys of `mbox/<id>`.
 - **FETCH** of flags or envelopes reads only entries `m:<uid>` from the
@@ -947,8 +947,8 @@ data pool and the index pool separately — they are on different devices.
    - `ix.*` in `~accounts` or `~admin`: a store-wide index; report it.
 3. Run a deep scrub of the pool (`ceph osd pool deep-scrub
    shardpost-index`); the warning clears when Ceph has seen the smaller
-   objects. This is what happened in the
-   [dictionary V0 report](../reports/2026-10-03-fts-dictionary-v0.md).
+   objects. This is what happened to the
+   largest account of the first installation on 2026-10-03.
 
 **Effect on storage:** a reshard writes a new generation beside the old
 one and deletes the old one after the switch; for a while the account
@@ -1010,8 +1010,7 @@ that), each building a second generation of one account's index.
 
 For an existing cluster: `shardpost system migrate --to
 shardpost-system` in a maintenance window with every process stopped
-(the cutover of the test cluster took about two minutes of downtime,
-[report](../reports/2026-10-02-system-pool-cutover.md)). The tool copies every object of the four system
+(the cutover of the test cluster took about two minutes of downtime). The tool copies every object of the four system
 namespaces, checks digests, moves the originals into a **quarantine**
 (`<namespace>.moved/<run>` in the index pool), writes the mark and the
 fence. Then `ceph.system_pool` is set on every process and they start
@@ -1145,12 +1144,12 @@ from; *estimate* means derived, not measured.
 
 | Rule | Value | Source |
 |---|---|---|
-| RADOS operations per delivery, layout 3, small account | about 21 (`TestHotPathOps`), 24.2 in the bench | [storage.md](storage.md#full-text-index-layout-3), [0.45.0 report](../reports/2026-10-02-shardpost-0.45.0.md) |
-| RADOS operations per delivery, layout 2 | 245.6 (225 of them full-text) | [R4 measurement](../reports/2026-10-02-r4-measurement.md) |
+| RADOS operations per delivery, layout 3, small account | about 21 (`TestHotPathOps`), 24.2 in the bench | [storage.md](storage.md#full-text-index-layout-3), 0.45.0 report |
+| RADOS operations per delivery, layout 2 | 245.6 (225 of them full-text) | R4 measurement |
 | Full-text share of a layout 3 delivery | about `2·S + D + 1` operations | [storage.md](storage.md#full-text-index-layout-3) |
-| A large resharded account (S/D/H 32/128/1) | about 198 operations per delivery | [dictionary V0 report](../reports/2026-10-03-fts-dictionary-v0.md) |
-| EXPUNGE of one message, layout 3 | 28.2 operations in the bench | [0.45.0 report](../reports/2026-10-02-shardpost-0.45.0.md) |
-| Opening an account with its mailbox list and INBOX | 4 reads | [R4 measurement](../reports/2026-10-02-r4-measurement.md) |
+| A large resharded account (S/D/H 32/128/1) | about 198 operations per delivery | dictionary V0 report |
+| EXPUNGE of one message, layout 3 | 28.2 operations in the bench | 0.45.0 report |
+| Opening an account with its mailbox list and INBOX | 4 reads | R4 measurement |
 | Ceph's large omap threshold | 200 000 keys per object | Ceph default, used throughout the docs |
 | Entries per mailbox object | at most 100 000 (`server.mbox_shard_size`) | code default |
 | Keys of mailbox shard 0 | up to 100 000 entries plus the change and vanished logs of the last 10 000 MODSEQs (`LogRetention`), header keys and intents: below 200 000 | *estimate* from the code defaults |
@@ -1162,10 +1161,10 @@ from; *estimate* means derived, not measured.
 | JMAP locator `ix/<space>/<nn>` | 32 shards: about 30 000 keys per object at a million messages | [storage.md](storage.md#front-end-indexes) |
 | Account directory | 256 shards: about 4 000 entries per shard at a million accounts | *estimate* (1 000 000 / 256) |
 | Index pool objects per account, layout 3 | about 10–40 | [Pool sizes](../operations/README.md#pool-sizes-for-a-large-cluster) |
-| Index omap per account, layout 2, 50 messages | 292 objects, 75 590 keys, 1.1 MiB | [R4 measurement](../reports/2026-10-02-r4-measurement.md) |
+| Index omap per account, layout 2, 50 messages | 292 objects, 75 590 keys, 1.1 MiB | R4 measurement |
 | System pool at a million accounts | under 5 GB, about 600 hot objects | [Pool sizes](../operations/README.md#pool-sizes-for-a-large-cluster) |
 | Dictionary space on NVMe | 14–17 KB per message at 280 keys per message | *estimate* in [storage.md](storage.md#full-text-reshard) |
-| Erasure coding overhead | 1.5 in theory for 2+1; 1.58 measured with small blobs | [R4 measurement](../reports/2026-10-02-r4-measurement.md) |
+| Erasure coding overhead | 1.5 in theory for 2+1; 1.58 measured with small blobs | R4 measurement |
 | Message chunks | 4 MiB each (`ceph.chunk_size`) | code default |
 | librados memory per process | about 150 MiB, plus `server.memory_budget_bytes` | [Operations](../operations/README.md#systemd-unit) |
 
@@ -1252,5 +1251,5 @@ full-text caps are where large accounts need attention.
 | Quota counters, rules, recounts | [Quota](../quota.md) |
 | JMAP state, push partitions, delayed sending | [JMAP](../jmap.md) |
 | Commands, options, exit codes | the manual pages under [`docs/man/man1/`](../man/man1/): [shardpostctl(1)](../man/man1/shardpostctl.1), [shardpostctl-job(1)](../man/man1/shardpostctl-job.1), [shardpostctl-fts(1)](../man/man1/shardpostctl-fts.1), [shardpostctl-account(1)](../man/man1/shardpostctl-account.1), [shardpostctl-export(1)](../man/man1/shardpostctl-export.1), [shardpost-scrub(1)](../man/man1/shardpost-scrub.1), [shardpost-system(1)](../man/man1/shardpost-system.1), [shardpost-bench(1)](../man/man1/shardpost-bench.1) |
-| Measurements behind the numbers | [R4 measurement](../reports/2026-10-02-r4-measurement.md), [0.45.0](../reports/2026-10-02-shardpost-0.45.0.md), [dictionary V0](../reports/2026-10-03-fts-dictionary-v0.md), [system pool cutover](../reports/2026-10-02-system-pool-cutover.md) |
+| Measurements behind the numbers | R4 measurement, 0.45.0, dictionary V0, system pool cutover |
 | The diagrams of this guide | [Diagrams](../diagrams/README.md) (`storage-guide-*.mmd`) |

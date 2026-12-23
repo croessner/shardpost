@@ -387,7 +387,7 @@ IMAPSieve discards the failed result and does not mark the message
 as deleted. The message itself is not truncated in order to hide an
 exceeded limit.
 
-Details: [Sieve conformance fix report](reports/2026-09-16-sieve-conformance-fixes.md).
+Details: [conformance results](../hack/conformance.md).
 
 
 From 0.11.2 on, the rspamd helper accepts HTTP 204 and 208 as successful

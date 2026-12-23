@@ -9,8 +9,7 @@
 # flush and every writer of the queues, and run no worker.
 #
 # The runner reads the servers' configmap (shardpost-server-config at
-# /etc/shardpost/server.yaml, as the croessner-nauthilus overlay mounts
-# it) and the learning Secret shardpost-learning; it needs no TLS, VAPID
+# /etc/shardpost/server.yaml, as the example overlay mounts it) and the learning Secret shardpost-learning; it needs no TLS, VAPID
 # or Nauthilus secrets. It opens no admin listener: diagnosis runs through
 # a server pod (kubectl exec ... shardpostctl job list, server list).
 #
@@ -20,8 +19,7 @@
 # component runner-frontends: the servers roll out with WORKERS_RUN=false
 # and hand their jobs over. The way back is the reverse: remove
 # runner-frontends (the servers take the workers up again), then this
-# component. Not part of the croessner overlays: two combined pods need
-# no runner.
+# component. Two combined pods need no runner.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:

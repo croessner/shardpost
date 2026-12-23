@@ -316,5 +316,4 @@ Debug adds the known command names and durations, without arguments or
 mail contents. For troubleshooting with a client, 0.18.0 introduced the
 time-limited protocol trace per account (`event=protocol_trace`, see
 [Admin API](admin-api.md#protocol-trace-for-an-account)). Details, limitations and a Loki example are in the
-[configuration documentation](configuration.md), the dated evidence in the
-[logging report](reports/2026-09-16-logging.md).
+[configuration documentation](configuration.md).

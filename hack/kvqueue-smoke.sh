@@ -16,7 +16,7 @@
 # The job only reads the account (index_check), so any account with a
 # mailbox will do; the agreed throwaway account is the safe choice.
 # `shardpost index …` runs without --config and relies on SHARDPOST_CONFIG
-# being set in the server container (as the overlays do).
+# being set in the server container (as the example overlay does).
 set -euo pipefail
 
 CONTEXT=${CONTEXT:-croessner}

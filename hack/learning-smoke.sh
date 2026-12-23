@@ -18,7 +18,7 @@
 # test job would train the live classifier. The agreed throwaway account
 # (default rbdpoc2@exampleserver.de) only scopes the list.
 # `shardpost index …` runs without --config and relies on SHARDPOST_CONFIG
-# being set in the server container (as the overlays do).
+# being set in the server container (as the example overlay does).
 set -euo pipefail
 
 CONTEXT=${CONTEXT:-croessner}

@@ -57,7 +57,7 @@ spec:
       containers:
         - name: system
           # The release with the system tools (0.51.0 or later); pin it by
-          # digest like the overlays.
+          # digest like the overlay.
           image: docker.io/chrroessner/shardpost:0.55.1@sha256:ca9c3edabaf3363bc93a8c6cc20636548c7a19c11faeb275a0a2379ad1ac90dd
           args: ["system", "migrate", "--to", "shardpost-system", "--check"]
           env:

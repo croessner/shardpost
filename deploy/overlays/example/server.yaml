@@ -1,4 +1,6 @@
-# Loaded by Viper; environment overrides are reserved for Secrets and Go runtime.
+# Example configuration of the servers. Replace every example.org name and
+# address with your own. The environment overrides this file; use it for
+# Secrets and the Go runtime only.
 server:
   auth_backend: "nauthilus"
   master_user: "nauthilus-director"
@@ -6,11 +8,10 @@ server:
   insecure_auth: false
   # UIDs per mailbox index shard, fixed when a mailbox is created. 100000
   # keeps even shard 0 (plus at most 2x10000 change-log keys) below Ceph's
-  # large-omap warning at 200000 keys. Mailboxes created with the former
-  # POC value 20 keep it.
+  # large-omap warning at 200000 keys.
   mbox_shard_size: 100000
-  # The Calico pod network: the Director and the operator's test pods.
-  proxy_protocol_trusted_cidrs: "172.16.0.0/12"
+  # The pod network of the proxy in front of the servers.
+  proxy_protocol_trusted_cidrs: "10.244.0.0/16"
   imap_addr: ":1143"
   lmtp_addr: ":2424"
   http_addr: ":8080"
@@ -23,47 +24,47 @@ server:
   max_conns_per_user: 50
   drain_seconds: 20
   key_poll_seconds: 60
-  quota_attribute: "rnsMSQuota"
+  quota_attribute: "mailQuota"
   # The public name of this mail server, as clients reach it: it stands after
   # "by" in the Received field of every delivery, where a client tells the
   # server's own fields (and the Authentication-Results above them) from what
   # a sender wrote. A cluster-internal name belongs to no domain of the user.
-  lmtp_hostname: "mail.roessner-net.de"
+  lmtp_hostname: "mail.example.org"
 nauthilus:
   transport: "grpc"
-  grpc_addr: "nauthilus-service.auth.svc.cluster.local:8444"
-  grpc_server_name: "login.authserv.me"
+  grpc_addr: "auth.example.org:9444"
+  grpc_server_name: "auth.example.org"
   oidc_client_secret_file: "/secrets/nauthilus-oidc/client-secret"
   oidc_scopes: "nauthilus:authenticate nauthilus:lookup_identity"
   # Bearer tokens (IMAP XOAUTH2/OAUTHBEARER, later JMAP) are introspected:
   # Nauthilus does not verify a token handed to it as a password. The
   # introspection client may see the tokens of the mail clients Nauthilus
-  # allowlists for it; the account is the canonical dovecot_account claim.
+  # allowlists for it; the account comes from the claim named below.
   bearer_mode: "introspect"
-  introspect_url: "https://login.authserv.me/oidc/introspect"
+  introspect_url: "https://auth.example.org/oidc/introspect"
   introspect_client_id: "shardpost-introspection"
   introspect_client_secret_file: "/secrets/nauthilus-introspection/client-secret"
-  account_claims: "dovecot_account"
+  account_claims: "mail_account"
 smtp:
-  # SwitchPost's redirect input: Sieve redirects leave with SRS and, when
-  # signed, DKIM2; it takes them only from the service account.
-  addr: "relay.roessner-net.de:2531"
+  # The relay for Sieve redirects and vacation replies, for example
+  # SwitchPost. The server logs in there with a service account.
+  addr: "relay.example.org:587"
   user: "svc-shardpost"
   password_file: "/secrets/relay-account/password"
-  server_name: "relay.roessner-net.de"
+  server_name: "relay.example.org"
   starttls: true
   helo: "shardpost.shardpost.svc.cluster.local"
 telemetry:
   service_name: "shardpost"
-  endpoint: "http://192.168.0.102:4318"
+  endpoint: "http://otel-collector.example.org:4318"
   protocol: "http/protobuf"
   sample_ratio: 0.1
 ceph:
   user: "shardpost"
   index_pool: "shardpost-index"
   data_pool: "shardpost-data"
-  # The store-wide namespaces live in the system pool since 2026-10-02
-  # (shardpost system migrate, run 00720635caff).
+  # The pool of the store-wide namespaces, prepared once with
+  # "shardpost system init" (docs/operations/README.md).
   system_pool: "shardpost-system"
 rook:
   namespace: "rook-ceph"
@@ -75,16 +76,16 @@ sieve:
   settings: ""
   global_dir: ""
   before_dir: ""
-  after_dir: "/etc/sieve/after"
+  after_dir: ""
 imapsieve:
   enabled: true
   user_scripts: true
-  managesieve_url: "sieve://mail.roessner-net.de:4190"
+  managesieve_url: "sieve://mail.example.org:4190"
   timeout_ms: 500
   max_parallel: 4
   learning:
     enabled: true
-    # Learning queue read from its index (backfill ran 2026-10-01 with 0.39.0).
+    # Learning queue read from its index.
     index: read
     max_attempts: 5
     max_message_bytes: 4194304
@@ -99,10 +100,9 @@ imapsieve:
         source_special_use: '\Junk'
         destination_not_special_use: ['\Junk', '\Trash']
         program: ham
-# Quota like the mailstack (Dovecot 50-quota.conf): grace, warnings at
-# 95/80 % and when falling below 100 % again, and the over-quota flag
-# rnsMSOverQuota that Postfix checks through pfxhttp/Nauthilus (SASL
-# EXTERNAL as cn=shardpost-quota, then a Nauthilus cache flush).
+# Grace, warnings at 95/80 % and when falling below 100 % again, and an
+# over-quota flag in LDAP that the mail transfer agent can check before it
+# accepts a message (docs/quota.md).
 quota:
   grace: "150M"
   warnings:
@@ -121,7 +121,7 @@ quota:
       program: quota-warning
   over_flag:
     enabled: true
-    attribute: "rnsMSOverQuota"
+    attribute: "mailOverQuota"
     over_value: "TRUE"
     program: quota-flag
     recheck_seconds: 300
@@ -139,7 +139,7 @@ extprograms:
       max_parallel: 2
       env:
         LEARN_BACKEND: rspamd
-        LEARN_URL: "http://192.168.0.2:11336"
+        LEARN_URL: "http://rspamd.example.org:11334"
         LEARN_TOKEN_FILE: /run/secrets/learning/password
     ham:
       command: learn.py
@@ -149,7 +149,7 @@ extprograms:
       max_parallel: 2
       env:
         LEARN_BACKEND: rspamd
-        LEARN_URL: "http://192.168.0.2:11336"
+        LEARN_URL: "http://rspamd.example.org:11334"
         LEARN_TOKEN_FILE: /run/secrets/learning/password
     # Warning mail into the mailbox through the local delivery API
     # (shardpostctl, no quota enforcement, the user's Sieve runs).
@@ -159,33 +159,29 @@ extprograms:
       timeout_ms: 60000
       max_parallel: 4
       env:
-        WARN_FROM: "postmaster@mx.roessner-net.de"
-        WARN_MSGID_DOMAIN: "mail.roessner-net.de"
-    # rnsMSOverQuota on the LDAP provider (VLAN, hostAlias), then a
-    # Nauthilus cache flush for the account (OIDC client_credentials,
-    # client shardpost-quota).
+        WARN_FROM: "postmaster@example.org"
+        WARN_MSGID_DOMAIN: "mail.example.org"
+    # The flag on the LDAP server, then a Nauthilus cache flush for the
+    # account (OIDC client_credentials).
     quota-flag:
       command: quota_flag.py
       kinds: [quota]
       timeout_ms: 30000
       max_parallel: 2
       env:
-        FLAG_LDAP_URI: "ldaps://ldap.roessner-net.de:636"
-        FLAG_LDAP_BASE: "ou=people,ou=it,dc=roessner-net,dc=de"
-        FLAG_LDAP_FILTER: "(&(objectClass=rnsMSDovecotAccount)(|(rnsMSDovecotUser={account})(rnsMSRecipientAddress={account})(uniqueIdentifier={account})))"
-        FLAG_LDAP_ATTRIBUTE: "rnsMSOverQuota"
+        FLAG_LDAP_URI: "ldaps://ldap.example.org:636"
+        FLAG_LDAP_BASE: "ou=people,dc=example,dc=org"
+        FLAG_LDAP_FILTER: "(&(objectClass=inetOrgPerson)(|(uid={account})(mail={account})))"
+        FLAG_LDAP_ATTRIBUTE: "mailOverQuota"
         FLAG_LDAP_AUTH: "external"
         FLAG_LDAP_CA_FILE: "/secrets/quota-ldap/ca.crt"
         FLAG_LDAP_CERT_FILE: "/secrets/quota-ldap/tls.crt"
         FLAG_LDAP_KEY_FILE: "/secrets/quota-ldap/tls.key"
-        FLAG_FLUSH_URL: "https://login.authserv.me/api/v1/cache/flush"
-        FLAG_OIDC_TOKEN_URL: "https://login.authserv.me/oidc/token"
+        FLAG_FLUSH_URL: "https://auth.example.org/api/v1/cache/flush"
+        FLAG_OIDC_TOKEN_URL: "https://auth.example.org/oidc/token"
         FLAG_OIDC_CLIENT_ID: "shardpost-quota"
         FLAG_OIDC_CLIENT_SECRET_FILE: "/secrets/quota-oidc/client-secret"
         FLAG_OIDC_SCOPE: "nauthilus:authenticate nauthilus:security"
-        # The public edge does not route /api/v1/cache: token and flush go
-        # to the in-cluster service, TLS still checks login.authserv.me.
-        FLAG_HTTP_CONNECT_TO: "nauthilus-service.auth.svc.cluster.local:8443"
 # Admin API (stage 8 core): the Unix socket admits only processes of the
 # server user inside the pod (shardpostctl, quota programs). The mTLS
 # listener (component admin-mtls, service shardpost-admin:8443) admits
@@ -213,86 +209,40 @@ jmap:
   addr: ":9443"
   tls_cert: "/tls/jmap/tls.crt"
   tls_key: "/tls/jmap/tls.key"
-  # Clients reach JMAP on mail.roessner-net.de: HAProxy sends /jmap/ and
-  # /.well-known/jmap to nauthilus-director, which routes by mailShard.
-  public_base_url: "https://mail.roessner-net.de"
-  # Second check behind the director: only this shard's accounts are served.
-  shard_attribute: "mailShard"
-  shard: "shardpost"
+  # The address clients use; a proxy in front sends /jmap/ and
+  # /.well-known/jmap here.
+  public_base_url: "https://mail.example.org"
   push:
     vapid_key_file: "/secrets/jmap-vapid/vapid.pem"
-    vapid_subject: "mailto:postmaster@roessner-net.de"
+    vapid_subject: "mailto:postmaster@example.org"
   submission:
-    # SwitchPost's JMAP input on the relay (mailstack), open to the node
-    # addresses only: the service account logs in and names the user it
-    # submits for as authorization identity.
-    relay_addr: "relay.roessner-net.de:25587"
+    # The submission port of the relay: the service account logs in and
+    # names the user it submits for as authorization identity.
+    relay_addr: "relay.example.org:587"
     delegate: true
-    # The input is behind a PROXY v2 proxy, where SwitchPost offers no
-    # XCLIENT; with an address to pass, every submission would fail.
+    # Only for a relay that offers XCLIENT to this server.
     xclient_addr: false
     user: "svc-shardpost"
     password_file: "/secrets/relay-account/password"
-    server_name: "relay.roessner-net.de"
+    server_name: "relay.example.org"
     starttls: true
     helo: "shardpost.shardpost.svc.cluster.local"
-    address_attributes: "rnsMSRecipientAddress"
+    address_attributes: "mail"
     # Delayed sending (FUTURERELEASE, 0.43.0): up to seven days; every
     # server runs the worker over the one partition.
     delayed:
       max_delay_seconds: 604800
       # Hours instead of half an hour: a relay fault must not end a submission.
       retry_attempts: 20
+# Full-text search. Reshards of large accounts run online, and automatic ones
+# only in this window.
 fts:
-  # Full-text layout 3 (0.45.0): the cluster mark was set on 2026-10-02
-  # with both servers on 0.45.0; new indexes are created in layout 3.
-  # 3 is the default since 0.46.0; it stays explicit so that an image
-  # rolled back to 0.45.x (default 2) keeps creating layout 3 indexes.
-  layout: 3
-  # The largest account (36k messages) needs about 128 dictionary objects
-  # to stay below Ceph's large-omap threshold (temp/13, V0, 2026-10-03);
-  # the cap applies to postings and dictionary alike until B14g.
-  shards_max: 128
-  # Online reshards and rebuilds without an account lock (0.51.0, mark
-  # fts/online set on 2026-10-03); automatic reshards only at night.
   online_build: auto
   reshard_window: "02:00-05:00"
-  reshard_window_tz: Europe/Berlin
-  # Dictionary filter and text preparation (0.50.0, B14h, mark
-  # fts/dictfilter set on 2026-10-03): identifiers of 25 runes and more get
-  # a start entry instead of their trigrams; signature and trace headers of
-  # attached messages are not indexed. Existing accounts get it through an
-  # online fts_rebuild.
-  dict_filter: ids
-  dict_id_min_runes: 25
-  attached_headers: nosig
-# Scaling stage R3: the scrub finds debris from the intents instead of
-# listing the account's namespaces, and the purge deletes what the data
-# model names (switched 2026-10-05 after clean shadow scrubs and
-# hack/r3-smoke.sh). Rollback: scrub.orphan_source shadow, purge.listing
-# true.
+  reshard_window_tz: UTC
+# The scrub finds debris from the intents instead of listing the namespaces of
+# an account, and the purge deletes what the data model names.
 scrub:
   orphan_source: intents
 purge:
   listing: false
-# Read-only MCP endpoint (docs/mcp.md): HAProxy on lbr1/lbr2 terminates TLS
-# for https://mail.roessner-net.de/mcp, admits only the administrative
-# networks and reaches this port through the NodePort shardpost-mcp
-# (externalTrafficPolicy Local keeps the LBR address). Tokens come from
-# Nauthilus prod for the support client rns-support-cli and are introspected
-# with shardpost-mcp, the client that owns the resource there. As for the
-# Nauthilus support MCP, the LDAP group admin is entitled.
-mcp:
-  enabled: true
-  address: "0.0.0.0:9097"
-  trusted_proxies: ["192.168.0.5/32", "192.168.0.6/32"]
-  oauth:
-    resource: "https://mail.roessner-net.de/mcp"
-    issuer: "https://login.authserv.me"
-    static_clients: ["rns-support-cli", "lm-studio-shardpost"]
-    introspect_client_id: "shardpost-mcp"
-    introspect_client_secret_file: "/secrets/mcp-introspection/client-secret"
-  principals:
-    - group: "admin"
-      roles: ["diagnose"]
-      all_accounts: true

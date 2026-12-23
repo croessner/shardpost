@@ -60,8 +60,8 @@ until docker exec "$NAME" sh -c 'LDAPTLS_CACERT=/etc/openldap/tls/ca.crt ldapadd
 	sleep 1
 done
 
-# The programs' configuration mirrors the overlay (deploy/overlays/
-# croessner-nauthilus/server.yaml); only host, CA and files differ.
+# The environment of the program quota-flag, as an overlay sets it in its
+# server.yaml; only host, CA and files differ.
 docker run --rm --network "$NAME" --platform linux/amd64 -e PYTHONDONTWRITEBYTECODE=1 \
 	-v "$ROOT/programs:/programs:ro" -v "$WORK:/pki:ro" "$RUNTIME_IMAGE" sh -eu -c '
 dnf -q -y install python3 >/dev/null

@@ -84,7 +84,7 @@ spec:
             - name: JMAP_PUSH_VAPID_KEY_FILE
               value: /secrets/jmap-vapid/vapid.pem
             - name: JMAP_PUSH_VAPID_SUBJECT
-              value: mailto:postmaster@roessner-net.de
+              value: mailto:postmaster@example.org
             # The partition settings (JMAP_PUSH_LEASE_SECONDS, _TAKE_SECONDS,
             # _RETRY_SECONDS, _ORPHAN_HOLD_SECONDS, _FULL_SCAN_SECONDS,
             # _REBALANCE_SECONDS, _REBALANCE_SETTLE_SECONDS, _HANDOFF_SECONDS,

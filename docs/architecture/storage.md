@@ -1365,7 +1365,7 @@ Up to 0.34.6 the dictionary was `ftsd/<nn>` (as many shards as `fts/`)
 with one key per trigram and the newline-separated list of its terms as
 the value, capped at 2000 terms. A value was read and rewritten whole
 for every term added to it, which made the cost of a new term grow with
-the vocabulary ([report](../reports/2026-09-30-shardpost-0.34.5.md)).
+the vocabulary (measured for 0.34.5).
 Nothing writes this layout any more. It is still read in addition to
 the new one, so an account finds its older terms by substring until the
 job `fts_dict_convert` has written the dictionary again from the posting
@@ -1480,7 +1480,7 @@ layout before 0.45.0 — has a fixed set of objects per account: 16
 posting shards, 256 dictionary shards, 16 header shards. A delivery
 touches nearly all of them: 245.6 RADOS operations in the R4
 measurement, 225 of them for the index
-([report](../reports/2026-10-02-r4-measurement.md)). Layout 3 keeps the
+(R4 measurement, 2026-10-02). Layout 3 keeps the
 same keys and values in an *index generation* whose object counts
 follow the size of the account
 ([ftslayout.go](../../internal/cephstore/ftslayout.go)). Searches give
@@ -1813,7 +1813,7 @@ key per distinct trigram (a 64-character hash 114 keys over its three
 windows), so the dictionary of a large account grows with them
 linearly: about 280 keys per message on the largest account measured,
 85 on the bench corpus without identifiers
-([plan](../reports/2026-10-03-fts-dictionary-v0.md)). Two settings make
+(measured on 2026-10-03). Two settings make
 it smaller. Both are off by default; with the defaults every key,
 marker and search result is the one of 0.49.0.
 
