@@ -13,9 +13,10 @@ COPY . .
 ENV SHARDPOST_REPO=/repo
 RUN python3 website/build.py
 
-FROM nginxinc/nginx-unprivileged:1.31.6-alpine@sha256:884e0b7f42f303641b0f4e78755aea647521dca0b89ca3be7992ad78b5c07434
+FROM nginx:1.31.9-alpine@sha256:90b6bd2aec278b16b98221d64deb1d6d35d164567f507ab0716e6053878315aa
 USER root
 RUN apk upgrade --no-cache
+COPY website/nginx-main.conf /etc/nginx/nginx.conf
 USER 101
 LABEL org.opencontainers.image.title="shardpost-website" \
       org.opencontainers.image.description="Static website and manual for ShardPost (shardpost.de)" \
