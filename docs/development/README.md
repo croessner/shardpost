@@ -145,3 +145,11 @@ the platform, the checks actually run and the remaining gaps.
 The current working directory has no Git metadata. No commit or tag evidence
 can therefore be derived here. In a later repository, source state, vendor
 state, tests and release digest belong in the same auditable approval process.
+
+## Live checks in `hack/`
+
+The smoke and acceptance scripts in `hack/` run against a cluster you name.
+They deliver test mail and change the test accounts, so use throwaway
+accounts only. The settings come from the environment or from
+`hack/local.env`; copy `hack/local.env.example` and put in your own values.
+Git ignores the copy. A script that misses a value stops and names it.

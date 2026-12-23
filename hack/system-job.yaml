@@ -9,12 +9,12 @@
 # pool, and refuse a ceph.system_pool that names another pool than the
 # command. CEPH_INDEX_POOL and CEPH_DATA_POOL are the production pools.
 #
-#   kubectl --context croessner -n shardpost delete job shardpost-system --ignore-not-found
-#   kubectl --context croessner -n shardpost apply -f hack/system-job.yaml
-#   kubectl --context croessner -n shardpost wait --for=condition=complete --timeout=30m job/shardpost-system \
-#     || kubectl --context croessner -n shardpost wait --for=condition=failed --timeout=1s job/shardpost-system
-#   kubectl --context croessner -n shardpost logs job/shardpost-system | sed -n '/^{$/,/^}$/p' > system-report.json
-#   kubectl --context croessner -n shardpost get pod -l job-name=shardpost-system \
+#   kubectl --context my-cluster -n shardpost delete job shardpost-system --ignore-not-found
+#   kubectl --context my-cluster -n shardpost apply -f hack/system-job.yaml
+#   kubectl --context my-cluster -n shardpost wait --for=condition=complete --timeout=30m job/shardpost-system \
+#     || kubectl --context my-cluster -n shardpost wait --for=condition=failed --timeout=1s job/shardpost-system
+#   kubectl --context my-cluster -n shardpost logs job/shardpost-system | sed -n '/^{$/,/^}$/p' > system-report.json
+#   kubectl --context my-cluster -n shardpost get pod -l job-name=shardpost-system \
 #     -o jsonpath='{.items[0].status.containerStatuses[0].state.terminated.exitCode}'
 #
 # The exit code tells the outcome: 0 done, 1 an error (run it again to

@@ -19,7 +19,7 @@
 # pass) in the namespace; the password is read inside this script, handed
 # to curl as a config on stdin and never printed or passed as an
 # argument. The secret's user must be the throwaway account (default
-# rbdpoc2@exampleserver.de). Logins and requests run from the mailtest
+# $TEST_ACCOUNT). Logins and requests run from the mailtest
 # pod, straight to the services (not through the Director).
 #
 # The metrics are the sums over all server pods. Real traffic on the
@@ -30,14 +30,17 @@
 # the defaults), or the excess is answered 429 by design.
 set -euo pipefail
 
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 DEPLOY=${DEPLOY:-deploy/shardpost-server}
 TOOLS=${TOOLS:-deploy/mailtest}
 SELECTOR=${SELECTOR:-app.kubernetes.io/name=shardpost-server}
 IMAP_URL=${IMAP_URL:-imap://shardpost:143/}
 JMAP_URL=${JMAP_URL:-https://shardpost-jmap:9443}
-ACCOUNT=${1:-rbdpoc2@exampleserver.de}
+ACCOUNT=${1:-${TEST_ACCOUNT:-}}
+[ -n "$ACCOUNT" ] || need TEST_ACCOUNT "throwaway account, or pass it as the first argument"
 LOGINS=${LOGINS:-}
 N=${N:-16}
 # WAIT is how long the flush may take to reach the other pods: the

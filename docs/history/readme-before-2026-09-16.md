@@ -57,7 +57,7 @@ hack/loadtest-job.yaml load test as a job in the cluster
 ```bash
 make build build-tools   # build images (linux/amd64, cgo against librados)
 make push                # push to docker.io/chrroessner/…
-make deploy              # kubectl --context croessner apply -k deploy/overlays/croessner
+make deploy              # kubectl --context my-cluster apply -k deploy/overlays/<cluster>
 make status
 make test                # swaks/curl in the mailtest pod
 go test ./internal/...   # protocol layer and tokenizer locally, without Ceph
@@ -74,12 +74,12 @@ pools when the CRs disappear).
 
 ## Nauthilus and nauthilus-director
 
-The overlay `deploy/overlays/croessner-nauthilus` switches the login
+The overlay `deploy/overlays/<cluster>-nauthilus` switches the login
 to Nauthilus (component `deploy/components/nauthilus`): gRPC against
 `nauthilus-service.auth.svc.cluster.local:8444` (doppelgaenger sidecar,
-TLS name `login.authserv.me`, system CAs), backchannel auth via OIDC
+TLS name `auth.example.org`, system CAs), backchannel auth via OIDC
 `client_credentials` (`imappoc-service`, token URL
-`https://login.authserv.me/oidc/token`, scopes `nauthilus:authenticate`
+`https://auth.example.org/oidc/token`, scopes `nauthilus:authenticate`
 and `nauthilus:lookup_identity`), master user `nauthilus-director` for the
 director's backend logins, `INSECURE_AUTH=false`. The director's bearer replays
 (XOAUTH2/OAUTHBEARER) go to Nauthilus with the SASL method name in the
@@ -97,13 +97,13 @@ The server certificate of the POC listeners is issued by a namespace-local CA
 (`imap-poc-ca`, cert-manager); its certificate lives in the
 director repo as `certificates/imap-poc-ca.crt` and is used there as the
 `tls.ca_file` of the backends `imappoc-imap/-lmtp/-sieve` (shard `imappoc`).
-Nauthilus pins `rbdpoc1@exampleserver.de` and
-`rbdpoc2@exampleserver.de` permanently to this shard via `director.lua`.
+Nauthilus pins `alice@example.org` and
+`bob@example.org` permanently to this shard via `director.lua`.
 
 As of 2026-09-15: the migration has happened, the overlay
-`croessner-nauthilus` is the live state. `hack/acceptance-nauthilus.sh`
+`<cluster>-nauthilus` is the live state. `hack/acceptance-nauthilus.sh`
 checks login, LMTP delivery and the negative cases with the LDAP accounts
-(passwords only from the SOPS file of the rns-server repo, in memory).
+(passwords only from the SOPS file of the operations repository, in memory).
 
 Order of the migration (each step a production rollout approved by the
 respective owner):
@@ -113,10 +113,10 @@ respective owner):
 2. LDAP: the two accounts and `mail_health_imappoc` under `ou=health`.
 3. kubernetes/director: `make -C director sync-imappoc-secrets`, then
    `make -C director deploy` (details: `director/imappoc.md` there).
-4. Here: `kubectl --context croessner apply -k deploy/overlays/croessner-nauthilus`.
+4. Here: `kubectl --context my-cluster apply -k deploy/overlays/<cluster>-nauthilus`.
    The test scripts under `hack/` assume the static accounts and
    no longer apply after that; the acceptance test runs through the director
-   (`mail.roessner-net.de`, script in `director/imappoc.md`).
+   (`mail.example.org`, script in `director/imappoc.md`).
 
 Memory: librados alone holds about 150 MiB RSS, plus the
 message budget (`MEMORY_BUDGET_BYTES`, 256 MiB). The deployment therefore sets
@@ -126,7 +126,7 @@ users, 25 deliveries/s) the pod sits at about 230 MiB.
 ## Testing manually
 
 ```bash
-kubectl --context croessner -n imap exec -it deploy/mailtest -- bash
+kubectl --context my-cluster -n imap exec -it deploy/mailtest -- bash
 swaks --protocol LMTP --server imap:24 --from a@example.org --to test@example.org
 curl --url 'imap://imap/INBOX?ALL' --user test:test          # SEARCH ALL -> UIDs
 curl --url 'imap://imap/INBOX;UID=1' --user test:test        # fetch the message
@@ -155,15 +155,15 @@ what the measurements mean, and the acceptance of Prometheus, Tempo and the oper
 scrubber runs nightly as the CronJob `imap-scrub` and manually with
 
 ```bash
-kubectl --context croessner -n imap create job scrub-now --from=cronjob/imap-scrub
+kubectl --context my-cluster -n imap create job scrub-now --from=cronjob/imap-scrub
 ```
 
 Looking directly into Ceph (namespace = user):
 
 ```bash
-kubectl --context croessner -n rook-ceph exec deploy/rook-ceph-tools -- rados -p imap-index -N test ls
-kubectl --context croessner -n rook-ceph exec deploy/rook-ceph-tools -- rados -p imap-index -N test listomapvals mbox/INBOX
-kubectl --context croessner -n rook-ceph exec deploy/rook-ceph-tools -- rados -p imap-data  -N test ls
+kubectl --context my-cluster -n rook-ceph exec deploy/rook-ceph-tools -- rados -p imap-index -N test ls
+kubectl --context my-cluster -n rook-ceph exec deploy/rook-ceph-tools -- rados -p imap-index -N test listomapvals mbox/INBOX
+kubectl --context my-cluster -n rook-ceph exec deploy/rook-ceph-tools -- rados -p imap-data  -N test ls
 ```
 
 ## Quota, deletion, LMTP details

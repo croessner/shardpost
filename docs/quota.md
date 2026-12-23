@@ -306,12 +306,12 @@ with pinned hashes) and refuses unencrypted LDAP.
 Once the total time is up, both programs abort on their own with 75 and a
 status line, before the server terminates them after `timeout_ms`. Accounts
 with characters outside `A-Z a-z 0-9 @ . _ % + -` are rejected by both with
-1 (as in the mailstack scripts). Both programs write a status line
+1. Both programs write a status line
 to stdout that the server logs, and exit with 0 (done), 75 (temporary, for
 example LDAP or Nauthilus unreachable) or 1 (configuration, no entry or
 several entries). `make test-programs` checks both in the runtime base
 image, `make test-programs-ldap` checks `quota_flag.py` against a
-throwaway OpenLDAP (`chrroessner/openldap`, RNS schema, SASL EXTERNAL). Its
+throwaway OpenLDAP (`chrroessner/openldap`, SASL EXTERNAL). Its
 `hack/testdata/quota-ldap/slapd.conf` shows the suggested provider rule:
 `authz-regexp` for the certificate identity and an ACL that grants it
 write access to `rnsMSOverQuota` only.

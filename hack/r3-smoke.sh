@@ -20,7 +20,7 @@
 # pass); the password is read inside this script, handed to curl as a
 # config on stdin and never printed or passed as an argument. The
 # secret's user must be the throwaway account (default
-# rbdpoc2@exampleserver.de). IMAP runs from the mailtest pod straight to
+# $TEST_ACCOUNT). IMAP runs from the mailtest pod straight to
 # the service; the scrub runs through shardpostctl in a server pod.
 #
 # Purge is not tested: a purge needs an account that exists only for the
@@ -31,12 +31,15 @@
 # in every namespace and is a one-off tool (see shardpost-scrub(1)).
 set -euo pipefail
 
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 DEPLOY=${DEPLOY:-deploy/shardpost-server}
 TOOLS=${TOOLS:-deploy/mailtest}
 IMAP_URL=${IMAP_URL:-imap://shardpost:143/}
-ACCOUNT=${1:-rbdpoc2@exampleserver.de}
+ACCOUNT=${1:-${TEST_ACCOUNT:-}}
+[ -n "$ACCOUNT" ] || need TEST_ACCOUNT "throwaway account, or pass it as the first argument"
 BOX=${BOX:-r3-smoke-$(date +%s)}
 
 K="kubectl --context $CONTEXT -n $NS"

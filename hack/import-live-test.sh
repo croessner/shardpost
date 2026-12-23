@@ -9,7 +9,9 @@
 # Needs the Secret shardpost-migrate-source (see docs/admin-api.md).
 set -euo pipefail
 
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=shardpost
 POD=shardpost-importtest
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +28,11 @@ for c in "a LOGIN importtest importtest" "$@" "z LOGOUT"; do printf "%s\r\n" "$c
 
 run() {
 	local source=$1
-	k apply -f "$HERE/import-live-test.yaml"
+	need IMPORT_SOURCE_ADDR "host:port of the source's IMAP over TLS"
+	need IMPORT_SIEVE_ADDR "host:port of the source's ManageSieve"
+	need IMPORT_SOURCE_NAME "name in the source's TLS certificate"
+	sed -e "s|@SOURCE_ADDR@|$IMPORT_SOURCE_ADDR|" -e "s|@SIEVE_ADDR@|$IMPORT_SIEVE_ADDR|" \
+		-e "s|@SOURCE_NAME@|$IMPORT_SOURCE_NAME|" "$HERE/import-live-test.yaml" | k apply -f -
 	k wait --for=condition=Ready "pod/$POD" --timeout=180s
 
 	echo "== first run"

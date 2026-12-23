@@ -16,7 +16,7 @@
 #
 #   hack/online-smoke.sh [<throwaway-account>]
 #
-# Only the throwaway account (default rbdpoc2@exampleserver.de) is used.
+# Only the throwaway account (default $TEST_ACCOUNT) is used.
 # The credentials come from the secret imaptest-creds (keys user and
 # pass); the password is read inside this script (for curl as a config on
 # stdin, for the IMAP session by the Python process from kubectl) and
@@ -24,7 +24,9 @@
 # throwaway account. Needs kubectl, python3 and curl locally.
 set -euo pipefail
 
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 DEPLOY=${DEPLOY:-deploy/shardpost-server}
 TOOLS=${TOOLS:-deploy/mailtest}
@@ -36,7 +38,8 @@ JMAP_URL=${JMAP_URL:-https://shardpost-jmap:9443}
 # service does not admit the server pods as clients of port 24.
 LMTP=${LMTP:-127.0.0.1:2424}
 LOCAL_IMAP=${LOCAL_IMAP:-14300}
-ACCOUNT=${1:-rbdpoc2@exampleserver.de}
+ACCOUNT=${1:-${TEST_ACCOUNT:-}}
+[ -n "$ACCOUNT" ] || need TEST_ACCOUNT "throwaway account, or pass it as the first argument"
 # RATE deliveries per second, BATCH messages per shardpost-load exec,
 # PAUSE seconds between the POP3/JMAP login attempts.
 RATE=${RATE:-1}

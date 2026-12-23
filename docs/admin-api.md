@@ -1232,7 +1232,7 @@ shardpostctl -timeout 10m migrate \
 
 ### Migration procedure with the Director
 
-1. First copy while the account is still in service (still on mailstack):
+1. First copy while the account is still in service (still on the source):
    run `migrate` as often as needed until a run reports almost no changes.
 2. Director: `users hold`, `users kick`.
 3. Final `migrate` run (delta, Sieve, ACL); all mailboxes `verified`.
@@ -1241,6 +1241,6 @@ shardpostctl -timeout 10m migrate \
    `hold clear`.
 5. Check with a client: same UIDVALIDITY, no full download.
 
-As long as mailstack stays unchanged after the cutover, the way back is a
+As long as the source stays unchanged after the cutover, the way back is a
 re-route; changes that arrived after that would have to be copied back
 (with a full resync on the way back in that case).

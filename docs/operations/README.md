@@ -1080,8 +1080,7 @@ Way back: first the keys out, then the image.
       layout show test@example.org` (both properties, `V` =
       `4`) and `shardpostctl fts stats test@example.org` (keys
       per message).
-   2. The largest account at a quiet time, the same way
-      (`de10000@srvint.net`).
+   2. The largest account at a quiet time, the same way.
    3. The rest as a batch with little parallelism
       (`jobs.batch_parallel`): `shardpostctl plan -all fts_rebuild`,
       `shardpostctl apply <plan-id>`.
@@ -1243,7 +1242,7 @@ rebuilds, each locking its account for minutes):
    `shardpostctl apply -wait <plan-id>`. The result shows `mode
    reindex`, `rounds`, `caught_up`, `hold_ms`, `orphan_ids`;
    `shardpostctl fts layout show` both properties, `V` = `4`.
-5. `de10000@srvint.net` the same way (a single plan runs at once,
+5. The largest account the same way (a single plan runs at once,
    whatever the window; at a quiet time anyway), then `~public`.
 6. The rest as a batch inside the window: `shardpostctl plan -all
    -online fts_rebuild`, `shardpostctl apply <plan-id>`. Accounts without

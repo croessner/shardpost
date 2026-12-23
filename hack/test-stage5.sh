@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Sieve/ManageSieve, XOAUTH2/OAUTHBEARER, master user, drain, key rotation.
 set -euo pipefail
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 K="kubectl --context $CONTEXT -n $NS"
 kx() { $K exec -i deploy/mailtest -- "$@"; }

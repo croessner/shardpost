@@ -26,11 +26,11 @@
 # with "kubectl delete job shardpost-bench" (populate ends on SIGTERM and
 # resumes when the Job is applied again).
 #
-#   kubectl --context croessner -n shardpost apply -f hack/bench-job.yaml
-#   kubectl --context croessner -n shardpost logs -f job/shardpost-bench -c populate
-#   kubectl --context croessner -n shardpost logs job/shardpost-bench -c measure \
+#   kubectl --context my-cluster -n shardpost apply -f hack/bench-job.yaml
+#   kubectl --context my-cluster -n shardpost logs -f job/shardpost-bench -c populate
+#   kubectl --context my-cluster -n shardpost logs job/shardpost-bench -c measure \
 #     | sed -n '/^{$/,$p' > measure.json
-#   kubectl --context croessner -n shardpost delete job shardpost-bench
+#   kubectl --context my-cluster -n shardpost delete job shardpost-bench
 #
 # A populate that stopped is resumed by applying the Job again (after
 # deleting the old one): complete accounts are skipped.

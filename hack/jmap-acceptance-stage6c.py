@@ -3,9 +3,8 @@
 
 Usage: jmap-acceptance-stage6c.py   (pip install requests pyyaml)
 
-Environment: JMAP_HOST (default mail.roessner-net.de), IMAP_HOST (default
-mail.roessner-net.de, port 993), JMAP_ACCOUNTS (a SOPS file with accounts[0]
-and accounts[1], login/password; default the rns-server test accounts).
+Environment: JMAP_HOST, IMAP_HOST, JMAP_ACCOUNTS (a SOPS file with accounts[0]
+and accounts[1], login/password), or the same names in hack/local.env.
 
 Account 0 owns a fresh test mailbox with one message and grants account 1
 rights on it over IMAP SETACL. Account 1 must then see a shared JMAP account
@@ -17,19 +16,17 @@ The public endpoint accepts OAuth only; these password logins run through
 kubectl port-forward with JMAP_BASE (see hack/jmapbase.py).
 """
 import imaplib
-import os
 import subprocess
 import uuid
 
 import requests
 import yaml
 
-import jmapbase  # noqa: F401  JMAP_BASE: password logins through a port-forward
+import jmapbase  # JMAP_BASE: password logins through a port-forward
 
-HOST = os.environ.get("JMAP_HOST", "mail.roessner-net.de")
-IMAP = os.environ.get("IMAP_HOST", "mail.roessner-net.de")
-SOPS = os.environ.get("JMAP_ACCOUNTS",
-                      os.path.expanduser("~/src/rns-server/secrets/mail-test-accounts/shardpost.sops.yaml"))
+HOST = jmapbase.setting("JMAP_HOST")
+IMAP = jmapbase.setting("IMAP_HOST")
+SOPS = jmapbase.setting("JMAP_ACCOUNTS")
 CORE, MAIL = "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"
 
 

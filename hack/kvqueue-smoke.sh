@@ -19,7 +19,9 @@
 # being set in the server container (as the example overlay does).
 set -euo pipefail
 
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 DEPLOY=${DEPLOY:-deploy/shardpost-server}
 ACCOUNT=${1:?usage: $0 <throwaway-account>}

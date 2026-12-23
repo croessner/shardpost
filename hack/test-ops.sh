@@ -2,7 +2,9 @@
 # Tests for the operations features: sharded index, incremental poll,
 # POP3, COMPRESS, charset SEARCH, connection limits, scrubber, metrics.
 set -euo pipefail
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 kx() { kubectl --context "$CONTEXT" -n "$NS" exec -i deploy/mailtest -- "$@"; }
 KR="kubectl --context $CONTEXT -n rook-ceph exec deploy/rook-ceph-tools --"

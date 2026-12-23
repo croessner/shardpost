@@ -4,7 +4,9 @@
 # RADOS watch/notify, TLS. Uses a scripted IMAP session over bash /dev/tcp
 # inside the mailtest pod.
 set -euo pipefail
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 kx() { kubectl --context "$CONTEXT" -n "$NS" exec -i deploy/mailtest -- "$@"; }
 deliver() { kx swaks --protocol LMTP --server shardpost:24 --from "$1" --to test@example.org --header "Subject: $2" --body "$3" --silent 2 >/dev/null; }

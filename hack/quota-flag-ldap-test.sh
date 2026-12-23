@@ -1,6 +1,6 @@
 #!/bin/sh
 # Integration test of programs/quota_flag.py against a real OpenLDAP
-# (chrroessner/openldap, the image of the mailstack) with the RNS mail
+# (chrroessner/openldap) with the RNS mail
 # schema, LDAPS, SASL EXTERNAL via a client certificate and the proposed
 # provider ACL (the quota identity may write rnsMSOverQuota only).
 # Everything is local and throwaway: a test PKI, a docker network, the
@@ -38,7 +38,7 @@ chmod 0644 "$WORK"/*
 docker network create "$NAME" >/dev/null
 docker run -d --name "$NAME" --network "$NAME" --network-alias ldap --platform linux/amd64 \
 	-e LDAP_SKIP_DEFAULT_CONFIG=true -e LDAP_CONFIG_BACKEND=slapd.conf -e LDAP_CONF=/etc/openldap/slapd.conf \
-	-e LDAP_ADMIN_DN=cn=admin,dc=roessner-net,dc=de -e LDAP_ADMIN_PASSWORD=synthetic-admin \
+	-e LDAP_ADMIN_DN=cn=admin,dc=example,dc=org -e LDAP_ADMIN_PASSWORD=synthetic-admin \
 	-e LDAP_ENABLE_LDAPS=true -e LDAP_LISTEN_URIS="ldaps:/// ldapi:///" \
 	-v "$DATA/slapd.conf:/etc/openldap/slapd.conf:ro" \
 	-v "$DATA/rnsmailsystem.schema:/etc/openldap/custom-schema/rnsmailsystem.schema:ro" \
@@ -50,7 +50,7 @@ docker run -d --name "$NAME" --network "$NAME" --network-alias ldap --platform l
 # The entrypoint does not seed a custom slapd.conf; add the tree once
 # slapd answers.
 i=0
-until docker exec "$NAME" sh -c 'LDAPTLS_CACERT=/etc/openldap/tls/ca.crt ldapadd -x -H ldaps://ldap -D cn=admin,dc=roessner-net,dc=de -w synthetic-admin -f /seed/10-accounts.ldif' >/dev/null 2>&1; do
+until docker exec "$NAME" sh -c 'LDAPTLS_CACERT=/etc/openldap/tls/ca.crt ldapadd -x -H ldaps://ldap -D cn=admin,dc=example,dc=org -w synthetic-admin -f /seed/10-accounts.ldif' >/dev/null 2>&1; do
 	i=$((i + 1))
 	if [ "$i" -gt 60 ]; then
 		docker logs "$NAME" 2>&1 | grep -v " conn=" | tail -20
@@ -68,7 +68,7 @@ dnf -q -y install python3 >/dev/null
 python3 -m venv /tmp/venv
 /tmp/venv/bin/pip -q --disable-pip-version-check install --require-hashes --no-deps --only-binary=:all: -r /programs/requirements.txt
 
-export FLAG_LDAP_URI=ldaps://ldap:636 FLAG_LDAP_BASE=ou=people,ou=it,dc=roessner-net,dc=de \
+export FLAG_LDAP_URI=ldaps://ldap:636 FLAG_LDAP_BASE=ou=people,ou=it,dc=example,dc=org \
 	"FLAG_LDAP_FILTER=(&(objectClass=rnsMSDovecotAccount)(|(rnsMSDovecotUser={account})(rnsMSRecipientAddress={account})(uniqueIdentifier={account})))" \
 	FLAG_LDAP_ATTRIBUTE=rnsMSOverQuota FLAG_LDAP_AUTH=external FLAG_LDAP_CA_FILE=/pki/ca.crt \
 	FLAG_LDAP_CERT_FILE=/pki/client.crt FLAG_LDAP_KEY_FILE=/pki/client.key
@@ -95,7 +95,7 @@ check 1 "InsufficientAccessRights" QUOTA_ACCOUNT=quotatest@example.org QUOTA_OVE
 check 75 "LDAP bind" QUOTA_ACCOUNT=quotatest@example.org QUOTA_OVER=true FLAG_LDAP_CA_FILE=/pki/client.crt
 exit $fail'
 
-state=$(docker exec "$NAME" sh -c 'LDAPTLS_CACERT=/etc/openldap/tls/ca.crt ldapsearch -x -H ldaps://ldap -D cn=admin,dc=roessner-net,dc=de -w synthetic-admin -b ou=people,ou=it,dc=roessner-net,dc=de -LLL "(uid=quotatest)" rnsMSOverQuota rnsMSQuota' | grep '^rnsMS' | tr '\n' ' ')
+state=$(docker exec "$NAME" sh -c 'LDAPTLS_CACERT=/etc/openldap/tls/ca.crt ldapsearch -x -H ldaps://ldap -D cn=admin,dc=example,dc=org -w synthetic-admin -b ou=people,ou=it,dc=example,dc=org -LLL "(uid=quotatest)" rnsMSOverQuota rnsMSQuota' | grep '^rnsMS' | tr '\n' ' ')
 echo "directory: $state"
 case "$state" in
 *"rnsMSOverQuota: FALSE"*"rnsMSQuota: 1073741824"* | *"rnsMSQuota: 1073741824"*"rnsMSOverQuota: FALSE"*) echo "quota-flag LDAP integration: ok" ;;

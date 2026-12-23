@@ -3,8 +3,8 @@
 
 Usage: jmap-acceptance-stage6b.py [account-index]   (pip install requests pyyaml)
 
-Environment: JMAP_HOST (default mail.roessner-net.de), JMAP_ACCOUNTS (SOPS file
-with accounts[].login/password; default the rns-server test accounts).
+Environment: JMAP_HOST, JMAP_ACCOUNTS (SOPS file with
+accounts[].login/password), or the same names in hack/local.env.
 Leaves the account's active Sieve script alone: the test script is created
 inactive and destroyed again. Prints outcomes only.
 
@@ -13,7 +13,6 @@ kubectl port-forward with JMAP_BASE (see hack/jmapbase.py).
 """
 import base64
 import hashlib
-import os
 import subprocess
 import sys
 import uuid
@@ -21,11 +20,10 @@ import uuid
 import requests
 import yaml
 
-import jmapbase  # noqa: F401  JMAP_BASE: password logins through a port-forward
+import jmapbase  # JMAP_BASE: password logins through a port-forward
 
-HOST = os.environ.get("JMAP_HOST", "mail.roessner-net.de")
-SOPS = os.environ.get("JMAP_ACCOUNTS",
-                      os.path.expanduser("~/src/rns-server/secrets/mail-test-accounts/shardpost.sops.yaml"))
+HOST = jmapbase.setting("JMAP_HOST")
+SOPS = jmapbase.setting("JMAP_ACCOUNTS")
 CORE, MAIL = "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"
 BLOB, SIEVE = "urn:ietf:params:jmap:blob", "urn:ietf:params:jmap:sieve"
 

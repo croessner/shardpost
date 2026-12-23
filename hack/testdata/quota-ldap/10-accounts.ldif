@@ -1,18 +1,18 @@
-dn: dc=roessner-net,dc=de
+dn: dc=example,dc=org
 objectClass: dcObject
 objectClass: organization
 o: test
-dc: roessner-net
+dc: example
 
-dn: ou=it,dc=roessner-net,dc=de
+dn: ou=it,dc=example,dc=org
 objectClass: organizationalUnit
 ou: it
 
-dn: ou=people,ou=it,dc=roessner-net,dc=de
+dn: ou=people,ou=it,dc=example,dc=org
 objectClass: organizationalUnit
 ou: people
 
-dn: uid=quotatest,ou=people,ou=it,dc=roessner-net,dc=de
+dn: uid=quotatest,ou=people,ou=it,dc=example,dc=org
 objectClass: inetOrgPerson
 objectClass: rnsMSDovecotAccount
 objectClass: rnsMSPostfixAccount

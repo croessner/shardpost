@@ -2,7 +2,9 @@
 # Tests of the own protocol layer: CONDSTORE, QRESYNC, QUOTA, SORT, THREAD,
 # OBJECTID, PREVIEW, SAVEDATE, ID, MULTIAPPEND, AUTHENTICATE PLAIN.
 set -euo pipefail
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 kx() { kubectl --context "$CONTEXT" -n "$NS" exec -i deploy/mailtest -- "$@"; }
 imapsession() { kx bash -c "$(cat "$(dirname "$0")/lib/imapsession.sh")"; }

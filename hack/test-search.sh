@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Stemming, substring and parallel-delivery test for the RADOS full-text index.
 set -euo pipefail
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 kx() { kubectl --context "$CONTEXT" -n "$NS" exec deploy/mailtest -- "$@"; }
 imap() { kx curl -sS --user test:test "$@"; }

@@ -3,17 +3,16 @@
 
 Usage: jmap-acceptance.py [account-index]   (pip install jmapc==0.3.0 pyyaml)
 
-Environment: JMAP_HOST (default mail.roessner-net.de), JMAP_ACCOUNTS (a
-SOPS file with accounts[].login/password, default the rns-server test
-accounts). Prints outcomes only: no credentials, no message content beyond
-the test subject token. Sends exactly one message, from the test account to
-itself, checks delivery, the Sent copy, a foreign From and a foreign
-envelope sender, and deletes every message it made.
+Environment: JMAP_HOST, JMAP_ACCOUNTS (a SOPS file with
+accounts[].login/password). Prints outcomes only: no credentials, no message
+content beyond the test subject token. Sends exactly one message, from the test
+account to itself, checks delivery, the Sent copy, a foreign From and a foreign
+envelope sender, and deletes every message it made, or the same names in
+hack/local.env.
 
 The public endpoint accepts OAuth only; these password logins run through
 kubectl port-forward with JMAP_BASE (see hack/jmapbase.py).
 """
-import os
 import subprocess
 import sys
 import time
@@ -21,15 +20,15 @@ import uuid
 
 import yaml
 
-import jmapbase  # noqa: F401  JMAP_BASE: password logins through a port-forward
+import jmapbase  # JMAP_BASE: password logins through a port-forward
 from jmapc import Client, EmailQueryFilterCondition, Ref
 from jmapc.methods import (EmailGet, EmailQuery, EmailSet, EmailSubmissionSet,
                            IdentityGet, MailboxGet)
 from jmapc.models import (Email, EmailAddress, EmailBodyPart, EmailBodyValue,
                           EmailSubmission, Envelope, Address)
 
-HOST = os.environ.get("JMAP_HOST", "mail.roessner-net.de")
-SOPS = os.environ.get("JMAP_ACCOUNTS", os.path.expanduser("~/src/rns-server/secrets/mail-test-accounts/shardpost.sops.yaml"))
+HOST = jmapbase.setting("JMAP_HOST")
+SOPS = jmapbase.setting("JMAP_ACCOUNTS")
 index = int(sys.argv[1]) if len(sys.argv) > 1 else 0
 
 acc = yaml.safe_load(subprocess.check_output(["sops", "-d", SOPS]))["accounts"][index]
@@ -90,7 +89,7 @@ print("copy in Sent (onSuccessUpdateEmail):", bool(sent))
 
 # 2. A From the account may not use: ShardPost refuses before the relay.
 res = client.request([
-    draft("d2", token + "-foreign-from", "postmaster@roessner-net.de"),
+    draft("d2", token + "-foreign-from", "postmaster@example.org"),
     EmailSubmissionSet(create={"s2": EmailSubmission(identity_id=me.id, email_id="#d2")}),
 ])
 cleanup += created_ids(res[0].response)
@@ -102,7 +101,7 @@ res = client.request([
     draft("d3", token + "-foreign-envelope", me.email),
     EmailSubmissionSet(create={"s3": EmailSubmission(
         identity_id=me.id, email_id="#d3",
-        envelope=Envelope(mail_from=Address(email="postmaster@roessner-net.de"),
+        envelope=Envelope(mail_from=Address(email="postmaster@example.org"),
                           rcpt_to=[Address(email=me.email)]))}),
 ])
 cleanup += created_ids(res[0].response)

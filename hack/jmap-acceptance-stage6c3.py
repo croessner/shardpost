@@ -3,9 +3,8 @@
 
 Usage: jmap-acceptance-stage6c3.py   (pip install requests pyyaml)
 
-Environment: JMAP_HOST (default mail.roessner-net.de), IMAP_HOST (default
-mail.roessner-net.de), JMAP_ACCOUNTS (a SOPS file with accounts[0] and
-accounts[1]; default the rns-server test accounts).
+Environment: JMAP_HOST, IMAP_HOST, JMAP_ACCOUNTS (a SOPS file with accounts[0]
+and accounts[1]), or the same names in hack/local.env.
 
 Account 1 holds an event source open. Account 0 shares a fresh mailbox with
 it (IMAP SETACL lr): the new shared account must be pushed. A message stored
@@ -19,7 +18,6 @@ kubectl port-forward with JMAP_BASE (see hack/jmapbase.py).
 """
 import imaplib
 import json
-import os
 import subprocess
 import threading
 import time
@@ -28,12 +26,11 @@ import uuid
 import requests
 import yaml
 
-import jmapbase  # noqa: F401  JMAP_BASE: password logins through a port-forward
+import jmapbase  # JMAP_BASE: password logins through a port-forward
 
-HOST = os.environ.get("JMAP_HOST", "mail.roessner-net.de")
-IMAP = os.environ.get("IMAP_HOST", "mail.roessner-net.de")
-SOPS = os.environ.get("JMAP_ACCOUNTS",
-                      os.path.expanduser("~/src/rns-server/secrets/mail-test-accounts/shardpost.sops.yaml"))
+HOST = jmapbase.setting("JMAP_HOST")
+IMAP = jmapbase.setting("IMAP_HOST")
+SOPS = jmapbase.setting("JMAP_ACCOUNTS")
 CORE, MAIL = "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"
 
 

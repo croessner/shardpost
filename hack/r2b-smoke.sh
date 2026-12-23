@@ -20,13 +20,16 @@
 # rule); a second run on the same day only brings its work forward. The
 # account directory must have completed its backfill, or the batches are
 # refused (exit 65). The agreed throwaway account (default
-# rbdpoc2@exampleserver.de) must be in the directory.
+# $TEST_ACCOUNT) must be in the directory.
 set -euo pipefail
 
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 DEPLOY=${DEPLOY:-deploy/shardpost-server}
-ACCOUNT=${1:-rbdpoc2@exampleserver.de}
+ACCOUNT=${1:-${TEST_ACCOUNT:-}}
+[ -n "$ACCOUNT" ] || need TEST_ACCOUNT "throwaway account, or pass it as the first argument"
 SCRUB=${SCRUB:-1}
 PAGE=${PAGE:-3}
 

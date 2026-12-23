@@ -1,6 +1,5 @@
-# Copy of mailstack runtime/openldap/config/schema/rnsmailsystem.schema
-# (test fixture for hack/quota-flag-ldap-test.sh; the provider owns the
-# original).
+# Test fixture for hack/quota-flag-ldap-test.sh: a mail schema with the
+# attributes that ShardPost reads and writes by default.
 # RNS           - 1.3.6.1.4.1.31612
 # LDAP          - 1.3.6.1.4.1.31612.1
 # Mail          - 1.3.6.1.4.1.31612.1.1

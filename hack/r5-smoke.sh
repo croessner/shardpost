@@ -20,18 +20,21 @@
 # pass); the password is read inside this script, handed to curl as a
 # config on stdin and never printed or passed as an argument. The
 # secret's user must be the throwaway account (default
-# rbdpoc2@exampleserver.de); the mail goes from it to itself, through
+# $TEST_ACCOUNT); the mail goes from it to itself, through
 # the relay. JMAP runs from the mailtest pod straight to the in-cluster
 # JMAP service, not through the Director.
 set -euo pipefail
 
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 DEPLOY=${DEPLOY:-deploy/shardpost-server}
 TOOLS=${TOOLS:-deploy/mailtest}
 SELECTOR=${SELECTOR:-app.kubernetes.io/name=shardpost-server}
 JMAP_URL=${JMAP_URL:-https://shardpost-jmap:9443}
-ACCOUNT=${1:-rbdpoc2@exampleserver.de}
+ACCOUNT=${1:-${TEST_ACCOUNT:-}}
+[ -n "$ACCOUNT" ] || need TEST_ACCOUNT "throwaway account, or pass it as the first argument"
 # HOLD is the delay asked for in seconds; ARRIVAL how long the first
 # message may take after its release time to reach the INBOX.
 HOLD=${HOLD:-60}

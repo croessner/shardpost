@@ -288,8 +288,7 @@ enforces them, and `Email/copy` between accounts) and its second part
 9670) and its third (6c-3: push for shared accounts and share
 notifications, with state tokens of shared accounts that move only with
 what the user can see). Since 2026-09-28 JMAP runs behind
-nauthilus-director on `mail.roessner-net.de` (Director v1.1.1, routed by
-`mailShard`); the test name `jmap.roessner-net.de` is gone. See
+nauthilus-director (v1.1.1, routed by an account attribute). See
 [JMAP](docs/jmap.md) for what exists and what does not. What follows is the full
 target of the stage, unchanged.
 

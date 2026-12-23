@@ -11,6 +11,7 @@ __pycache__/
 
 # Cluster and overlay of this checkout (Makefile)
 /local.mk
+/hack/local.env
 
 # Local build output
 /shardpost

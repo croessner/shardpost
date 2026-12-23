@@ -3,9 +3,8 @@
 
 Usage: jmap-acceptance-stage6c2.py   (pip install requests pyyaml)
 
-Environment: JMAP_HOST (default mail.roessner-net.de), JMAP_ACCOUNTS (a SOPS
-file with accounts[0] and accounts[1], login/password; default the rns-server
-test accounts).
+Environment: JMAP_HOST, JMAP_ACCOUNTS (a SOPS file with accounts[0] and
+accounts[1], login/password), or the same names in hack/local.env.
 
 Account 0 finds account 1 as a principal by its exact address, creates a
 mailbox shared with it through shareWith, widens and removes the share.
@@ -16,18 +15,16 @@ Prints outcomes only.
 The public endpoint accepts OAuth only; these password logins run through
 kubectl port-forward with JMAP_BASE (see hack/jmapbase.py).
 """
-import os
 import subprocess
 import uuid
 
 import requests
 import yaml
 
-import jmapbase  # noqa: F401  JMAP_BASE: password logins through a port-forward
+import jmapbase  # JMAP_BASE: password logins through a port-forward
 
-HOST = os.environ.get("JMAP_HOST", "mail.roessner-net.de")
-SOPS = os.environ.get("JMAP_ACCOUNTS",
-                      os.path.expanduser("~/src/rns-server/secrets/mail-test-accounts/shardpost.sops.yaml"))
+HOST = jmapbase.setting("JMAP_HOST")
+SOPS = jmapbase.setting("JMAP_ACCOUNTS")
 CORE, MAIL = "urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"
 PRINC, SHARE = "urn:ietf:params:jmap:principals", "urn:ietf:params:jmap:mail:share"
 USING = [CORE, MAIL, PRINC, SHARE]
@@ -72,7 +69,7 @@ print("currentUserPrincipalId is the login:", cap.get("currentUserPrincipalId") 
 # Principals: exact lookup finds account 1; a nonexistent address gives nothing
 q = a.call(("Principal/query", {"filter": {"email": b.login.lower()}}))[0][1]
 print("Principal/query exact:", q.get("ids") == [b.login.lower()])
-q = a.call(("Principal/query", {"filter": {"email": f"nobody-{token}@exampleserver.de"}}))[0][1]
+q = a.call(("Principal/query", {"filter": {"email": f"nobody-{token}@{a.login.split('@')[-1]}"}}))[0][1]
 print("Principal/query unknown:", q.get("ids"))
 g = a.call(("Principal/get", {"ids": [b.login.lower()]}))[0][1]["list"]
 print("Principal/get:", [(p["type"], p["email"] == b.login.lower()) for p in g])

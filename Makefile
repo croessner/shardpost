@@ -91,14 +91,14 @@ test-programs:
 		&& /tmp/venv/bin/pip -q --disable-pip-version-check install --require-hashes --no-deps --only-binary=:all: -r /programs/requirements.txt \
 		&& cd /programs && /tmp/venv/bin/python -m unittest discover -p "test_*.py"'
 
-# quota_flag.py against a throwaway OpenLDAP (mailstack image, RNS schema,
+# quota_flag.py against a throwaway OpenLDAP (mail schema,
 # SASL EXTERNAL, the proposed provider ACL).
 test-programs-ldap:
 	./hack/quota-flag-ldap-test.sh
 
 # contrib/ucm-cert-renew: separate Go module and image (not part of ShardPost).
 UCM_RENEW_DIR   := contrib/ucm-cert-renew
-UCM_RENEW_IMAGE ?= docker.roessner-net.de/mail/ucm-cert-renew
+UCM_RENEW_IMAGE ?= ucm-cert-renew
 UCM_RENEW_TAG   ?= 0.1.1
 
 contrib-ucm-renew-test:

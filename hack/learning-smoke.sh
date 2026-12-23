@@ -16,15 +16,18 @@
 # It enqueues nothing and retries nothing: a learning job runs the
 # configured learning program (rspamd learn) on a real message, so a
 # test job would train the live classifier. The agreed throwaway account
-# (default rbdpoc2@exampleserver.de) only scopes the list.
+# (default $TEST_ACCOUNT) only scopes the list.
 # `shardpost index …` runs without --config and relies on SHARDPOST_CONFIG
 # being set in the server container (as the example overlay does).
 set -euo pipefail
 
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 DEPLOY=${DEPLOY:-deploy/shardpost-server}
-ACCOUNT=${1:-rbdpoc2@exampleserver.de}
+ACCOUNT=${1:-${TEST_ACCOUNT:-}}
+[ -n "$ACCOUNT" ] || need TEST_ACCOUNT "throwaway account, or pass it as the first argument"
 
 inpod() { kubectl --context "$CONTEXT" -n "$NS" exec -i "$DEPLOY" -c server -- "$@"; }
 ctl() { inpod shardpostctl "$@"; }

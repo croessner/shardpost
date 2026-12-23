@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Live check of Sieve redirect and vacation through the relay: rbdpoc2
-# gets a script that forwards a copy to rbdpoc1 and answers with a
-# vacation message; a mail from rbdpoc1 to rbdpoc2 must then produce two
-# new messages in rbdpoc1's INBOX (the copy and the auto-reply), both
+# Live check of Sieve redirect and vacation through the relay: the second
+# test account gets a script that forwards a copy to the first and answers with a
+# vacation message; a mail from the first to the second must then produce two
+# new messages in the first one's INBOX (the copy and the auto-reply), both
 # arriving through the relay and the director.
 set -euo pipefail
-CTX=${CTX:-croessner}
-SOPS_FILE=${SOPS_FILE:-$HOME/src/rns-server/secrets/mail-test-accounts/shardpost.sops.yaml}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
+need SOPS_FILE "SOPS file with two test accounts"
 export SOPS_AGE_KEY_FILE=${SOPS_AGE_KEY_FILE:-"$HOME/Library/Application Support/sops/age/keys.txt"}
-K="kubectl --context $CTX -n shardpost"
+K="kubectl --context $CONTEXT -n shardpost"
 u1=$(sops -d --extract '["accounts"][0]["login"]' "$SOPS_FILE")
 u2=$(sops -d --extract '["accounts"][1]["login"]' "$SOPS_FILE")
 pw() { sops -d --extract "[\"accounts\"][$1][\"password\"]" "$SOPS_FILE" | tr -d '\n'; }

@@ -2,7 +2,9 @@
 # End-to-end smoke test: deliver a mail via LMTP with swaks, read it back via
 # IMAP with curl. Runs inside the mailtest pod of the imap namespace.
 set -euo pipefail
-CONTEXT=${CONTEXT:-croessner}
+# shellcheck source=hack/lib/env.sh
+. "$(dirname "$0")/lib/env.sh"
+need CONTEXT "kubectl context of the cluster"
 NS=${NS:-shardpost}
 kx() { kubectl --context "$CONTEXT" -n "$NS" exec deploy/mailtest -- "$@"; }
 

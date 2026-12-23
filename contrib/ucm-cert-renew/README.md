@@ -26,7 +26,7 @@ The private key never leaves the job, the signer only sees the CSR.
 
 | Variable | Meaning |
 | --- | --- |
-| `UCM_RENEW_SUBJECT` | Subject in signer order, e.g. `C=DE,DC=de,DC=roessner-net,ST=Hessen,L=Alsfeld,O=R.N.S.,OU=Mail,CN=…,emailAddress=…` |
+| `UCM_RENEW_SUBJECT` | Subject in signer order, e.g. `C=DE,DC=org,DC=example,O=Example,OU=Mail,CN=…,emailAddress=…` |
 | `UCM_RENEW_SECRET`, `UCM_RENEW_NAMESPACE` | Target secret (must exist) and namespace (default: its own) |
 | `UCM_RENEW_BEFORE` | Renewal lead time (default `1080h` = 45 days: with a 90 day lifetime the signer may be down for up to 45 days) |
 | `UCM_RENEW_ROOT_FILE`, `UCM_RENEW_ISSUER_FILE` | Pinned root and issuing CA (PEM) |

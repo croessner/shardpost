@@ -281,7 +281,7 @@ transfer and migration back.
 In addition, verify a restore from a real backup; a successful export is
 not evidence of backup/restore.
 
-Evidence (2026-09-20): the live account `de10042@srvint.net` was exported,
+Evidence (2026-09-20): a live account was exported,
 then purged (1031 objects removed, `store false, 0 mailboxes`) and
 restored from that archive alone. Everything came back: 10 mailboxes with
 their UIDVALIDITY and ids, 941 messages with the same UIDs, flags, dates

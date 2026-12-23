@@ -1,8 +1,8 @@
 # Live test of the account import against RADOS (docs/admin-api.md,
 # "Kontoimport"): a temporary server pod with static authentication and
 # the admin socket (role import) that imports a real Dovecot account read
-# only from the mailstack into the throwaway ShardPost namespace
-# "importtest". Not selected by any Service; delete it afterwards with
+# only from its source into the throwaway ShardPost namespace
+# "importtest". hack/import-live-test.sh fills in the @...@ values. Not selected by any Service; delete it afterwards with
 #   kubectl -n shardpost delete -f hack/import-live-test.yaml
 # and remove the namespace's objects (hack/import-live-test.sh cleanup).
 apiVersion: v1
@@ -61,12 +61,12 @@ spec:
       env:
         - {name: SHARDPOST_CONFIG, value: /etc/shardpost/server.yaml}
         - {name: SHARDPOST_ADMIN_SOCKET, value: /run/shardpost/admin.sock}
-        - {name: SHARDPOST_MIGRATE_SOURCE_ADDR, value: "192.168.0.2:993"}
-        - {name: SHARDPOST_MIGRATE_SOURCE_SERVER_NAME, value: mail.roessner-net.de}
+        - {name: SHARDPOST_MIGRATE_SOURCE_ADDR, value: "@SOURCE_ADDR@"}
+        - {name: SHARDPOST_MIGRATE_SOURCE_SERVER_NAME, value: "@SOURCE_NAME@"}
         - {name: SHARDPOST_MIGRATE_MASTER_USER, value: nauthilus-director}
         - {name: SHARDPOST_MIGRATE_PASSWORD_FILE, value: /secrets/migrate-source/password}
-        - {name: SHARDPOST_MIGRATE_SIEVE_ADDR, value: "192.168.0.2:34190"}
-        - {name: SHARDPOST_MIGRATE_SIEVE_SERVER_NAME, value: mail.roessner-net.de}
+        - {name: SHARDPOST_MIGRATE_SIEVE_ADDR, value: "@SIEVE_ADDR@"}
+        - {name: SHARDPOST_MIGRATE_SIEVE_SERVER_NAME, value: "@SOURCE_NAME@"}
         - {name: SHARDPOST_MIGRATE_SIEVE_PROXY, value: "true"}
       securityContext:
         allowPrivilegeEscalation: false

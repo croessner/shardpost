@@ -1,6 +1,6 @@
 # One-off load test inside the cluster (same image as the server):
-#   kubectl --context croessner -n shardpost apply -f hack/loadtest-job.yaml
-#   kubectl --context croessner -n shardpost logs -f job/shardpost-load
+#   kubectl --context my-cluster -n shardpost apply -f hack/loadtest-job.yaml
+#   kubectl --context my-cluster -n shardpost logs -f job/shardpost-load
 apiVersion: batch/v1
 kind: Job
 metadata:
