@@ -65,7 +65,7 @@ them also works on its own.
 
 ## Developing Locally
 
-Prerequisites: Go as specified in [go.mod](go.mod) (currently 1.27.1), a
+Prerequisites: Go as specified in [go.mod](go.mod) (currently 1.27.5), a
 populated vendor tree and, for the complete server, Linux with matching librados
 development libraries. The Docker build provides this environment.
 

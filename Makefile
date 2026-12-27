@@ -9,7 +9,7 @@ TOOLS_TAG  ?= 0.13.0
 KUBECTL     = kubectl --context $(or $(CONTEXT),$(error set CONTEXT to the kubectl context of your cluster))
 OVERLAY_DIR = $(or $(OVERLAY),$(error set OVERLAY to your overlay, see deploy/overlays/example))
 
-GOLANGCI_LINT_VERSION := 2.13.2
+GOLANGCI_LINT_VERSION := 2.14.0
 OAPI_CODEGEN          := go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.0
 ADMIN_API_SPEC        := api/admin/openapi.yaml
 ADMIN_API_CONFIG      := api/admin/oapi-codegen.yaml

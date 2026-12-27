@@ -4,7 +4,7 @@
 
 ## Prerequisites and build model
 
-The Go version is declared in [go.mod](../../go.mod), currently `1.27.1`.
+The Go version is declared in [go.mod](../../go.mod), currently `1.27.5`.
 The server builds against Ceph Tentacle/librados with the build tag `tentacle`.
 The [Dockerfile](../../Dockerfile) provides the matching Linux environment,
 runs `go vet` and produces the server and the load generator. The runtime runs

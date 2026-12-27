@@ -7,7 +7,7 @@ FROM quay.io/ceph/ceph:v20.2.4-20260818 AS build
 RUN dnf -y install centos-release-ceph-tentacle \
  && dnf -y install librados-devel gcc \
  && dnf clean all
-COPY --from=golang:1.27 /usr/local/go /usr/local/go
+COPY --from=golang:1.27.5 /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH CGO_ENABLED=1 GOFLAGS=-mod=vendor
 WORKDIR /src
 ARG VERSION=dev
