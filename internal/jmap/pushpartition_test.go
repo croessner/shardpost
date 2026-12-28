@@ -1110,7 +1110,9 @@ func TestPushRestartDetection(t *testing.T) {
 func TestPushShutdownOrder(t *testing.T) {
 	c, u, trail, leaver, other := shutdownSetup(t)
 
-	taken := other.hooks.of(eventTaken)
+	// On a loaded machine w2 may have taken its partitions as orphans
+	// before the end begins.
+	taken, orphans := other.hooks.of(eventTaken), other.hooks.of(eventTakenOrphan)
 	start := time.Now()
 	stopped := make(chan struct{})
 
@@ -1142,8 +1144,9 @@ func TestPushShutdownOrder(t *testing.T) {
 		t.Errorf("the end took %s", took)
 	}
 
-	if other.hooks.of(eventTaken)-taken != 8 || other.hooks.of(eventTakenOrphan) != 0 {
-		t.Errorf("w2 took %d partitions (%d as orphans), want 8 and 0", other.hooks.of(eventTaken)-taken, other.hooks.of(eventTakenOrphan))
+	taken, orphans = other.hooks.of(eventTaken)-taken, other.hooks.of(eventTakenOrphan)-orphans
+	if taken != 8 || orphans != 0 {
+		t.Errorf("w2 took %d partitions (%d as orphans), want 8 and 0", taken, orphans)
 	}
 
 	if _, ok := c.members()["w1"]; ok {
