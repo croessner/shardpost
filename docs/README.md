@@ -48,6 +48,7 @@ are documented as [manual pages](man/README.md).
 
 What the releases brought, newest first:
 
+- **0.56.0** (2026-12-29): `jmap.account_id_attribute` takes the JMAP account id from a directory attribute, off by default; see [Account ids](jmap.md#account-ids).
 - **0.54.0** (2026-11-18): read-only MCP endpoint over the admin API.
 - **0.53.0** (2026-11-14): JMAP request, method and partial-failure metrics, the RADOS notify latency measured, event counters at zero from the start of a process, and three counters corrected.
 - **0.52.2** (2026-11-10): one rule set for new mailbox names in IMAP, JMAP, the admin API, delivery and `server.autocreate`; existing names stay reachable.

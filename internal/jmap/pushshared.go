@@ -181,9 +181,12 @@ type sharedPush struct {
 	// maxWatches is how many watches the follower holds at most.
 	maxWatches int
 
-	fp      string
-	accts   map[string]*sharedTrack
-	notices string
+	fp string
+	// incomplete is set while an owner's account could not be read; the
+	// next poll reads the accounts again.
+	incomplete bool
+	accts      map[string]*sharedTrack
+	notices    string
 
 	mu    sync.Mutex
 	dirty map[string]bool
@@ -277,7 +280,8 @@ func (sp *sharedPush) pushFingerprint() string {
 
 // rebuild reads the shared accounts again, as the session resource does,
 // and returns the StateChange entries of the accounts that appeared and
-// went (report false: none, for the first read).
+// went (report false: none, for the first read). An account that cannot
+// be read now has not gone: it stays as it is until it can.
 func (sp *sharedPush) rebuild(report bool) map[string]map[string]string {
 	sp.fp = sp.pushFingerprint()
 
@@ -287,13 +291,10 @@ func (sp *sharedPush) rebuild(report bool) map[string]map[string]string {
 		return out
 	}
 
-	now := map[string]*account{}
-	for _, a := range sp.srv.sharedAccounts(sp.sess) {
-		now[a.id] = a
-	}
+	now, left := sp.read()
 
 	for id, t := range sp.accts {
-		if _, ok := now[id]; ok {
+		if _, ok := now[id]; ok || left.has(t.a.owner) {
 			continue
 		}
 
@@ -337,6 +338,26 @@ func (sp *sharedPush) rebuild(report bool) map[string]map[string]string {
 	}
 
 	return out
+}
+
+// read opens the shared accounts, as the session resource lists them, by
+// account id.
+func (sp *sharedPush) read() (map[string]*account, *unreadOwners) {
+	if sp.sess.views != nil {
+		// The views live as long as the follower; each read of the
+		// accounts is a request of its own.
+		sp.sess.views.lookups = 0
+	}
+
+	accounts, left := sp.srv.sharedAccounts(sp.sess)
+	sp.incomplete = left.any()
+
+	now := map[string]*account{}
+	for _, a := range accounts {
+		now[a.id] = a
+	}
+
+	return now, left
 }
 
 // drop stops following an account.
@@ -540,7 +561,7 @@ func (sp *sharedPush) check(full bool) map[string]map[string]string {
 
 	var out map[string]map[string]string
 
-	if full && sp.sharingOn() && sp.pushFingerprint() != sp.fp {
+	if full && sp.sharingOn() && (sp.incomplete || sp.pushFingerprint() != sp.fp) {
 		out = sp.rebuild(true)
 	} else {
 		out = sp.checkAccounts(full, dirty)

@@ -375,7 +375,7 @@ func TestDiffStates(t *testing.T) {
 		"new":   {typeEmail: "5-y"},
 	}
 
-	got := diffStates(was, now)
+	got := diffStates(was, now, true)
 	if got["alice"][typeEmail] != "2-a" || got["alice"][typeMailbox] != "" || got["new"][typeEmail] != "5-y" ||
 		got["gone"][typeEmail] != stateRevoked || got["test"] != nil {
 		t.Errorf("diff %+v", got)

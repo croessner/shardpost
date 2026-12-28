@@ -115,10 +115,21 @@ func (s *Server) session(sess *session, base string, shared bool) *Session {
 		out.Capabilities[CapWebPushVAPID] = mustRaw(map[string]string{"applicationServerKey": s.o.Push.VAPIDPublicKey})
 	}
 
-	out.State = sessionState(out, s.sharingFingerprint(sess))
+	sharing := s.sharingFingerprint(sess)
+	out.State = sessionState(out, sharing)
 
 	if shared {
-		for _, a := range s.sharedAccounts(sess) {
+		accounts, left := s.sharedAccounts(sess)
+
+		// Without the account id of an owner the list is short of an
+		// account the user still has. The state says so: the next API
+		// response names the usual one, and the client fetches the
+		// session again.
+		if left.ids {
+			out.State = sessionState(out, sharing+"\nincomplete")
+		}
+
+		for _, a := range accounts {
 			out.Accounts[a.id] = s.sharedAccountObject(a)
 		}
 	}

@@ -31,9 +31,10 @@ const (
 type uidDirectory struct {
 	mu sync.Mutex
 	// uids are the values per account; down makes every lookup fail
-	// temporarily.
+	// temporarily, broken those of one account.
 	uids    map[string][]string
 	down    bool
+	broken  string
 	lookups int
 }
 
@@ -55,7 +56,7 @@ func (d *uidDirectory) Authenticate(_ context.Context, r auth.Request) (*auth.Re
 func (d *uidDirectory) Lookup(_ context.Context, name, _ string, _ net.Addr) (*auth.Result, error) {
 	d.mu.Lock()
 	d.lookups++
-	down, uids := d.down, d.uids[name]
+	down, uids := d.down || d.broken == name, d.uids[name]
 	d.mu.Unlock()
 
 	switch {
@@ -240,7 +241,7 @@ func TestAccountIDUnusable(t *testing.T) {
 			store := &countingStore{Store: memstore.New()}
 			s := newTestServer(t, func(o *Options) { o.Store = store }, withIDs(d))
 
-			if _, err := s.ids.of(t.Context(), "alice"); err != nil {
+			if _, err := s.ids.of(t.Context(), "alice", accountIDBudget); err != nil {
 				t.Fatal(err)
 			}
 
@@ -314,7 +315,7 @@ func newIDCache(t *testing.T) (*uidDirectory, *accountIDs, *time.Time, func(name
 	return d, ids, &now, func(name, want string) error {
 		t.Helper()
 
-		id, err := ids.of(t.Context(), name)
+		id, err := ids.of(t.Context(), name, accountIDBudget)
 		if id != want {
 			t.Fatalf("id of %s is %q (%v), want %q", name, id, err, want)
 		}
@@ -323,36 +324,235 @@ func newIDCache(t *testing.T) (*uidDirectory, *accountIDs, *time.Time, func(name
 	}
 }
 
-// TestAccountIDDirectory: one lookup per lifetime of an id, and a pause
-// after a failure.
+// TestAccountIDDirectory: one lookup per lifetime of an id; a failure is
+// remembered for a moment, for the account it met only; an id once seen
+// is used on.
 func TestAccountIDDirectory(t *testing.T) {
-	d, _, now, of := newIDCache(t)
+	d, ids, now, of := newIDCache(t)
+
+	lookups := func(want int, what string) {
+		t.Helper()
+
+		if d.lookups != want {
+			t.Errorf("%d lookups for %s, want %d", d.lookups, what, want)
+		}
+
+		d.lookups = 0
+	}
 
 	_, _ = of("alice", uidAlice), of("alice", uidAlice)
 
-	if d.lookups != 1 {
-		t.Errorf("%d lookups for one account", d.lookups)
-	}
+	lookups(1, "one account")
 
-	// A backend that does not answer is asked once.
-	d.setDown(true)
+	d.broken = "bob"
 
-	n := d.lookups
-
-	for _, name := range []string{"bob", "carol", "test"} {
-		if err := of(name, ""); noSuchID(err) || err == nil {
-			t.Errorf("%s while down: %v", name, err)
+	for range 3 {
+		if err := of("bob", ""); !errors.Is(err, errIDUnread) || noSuchID(err) {
+			t.Errorf("bob: %v", err)
 		}
 	}
 
-	if d.lookups != n+1 {
-		t.Errorf("%d lookups while down", d.lookups-n)
+	_ = of("carol", "carol-4")
+
+	lookups(2, "bob and carol")
+
+	*now = now.Add(accountIDPause)
+	d.broken = ""
+	_ = of("bob", "bob-3")
+
+	lookups(1, "bob again")
+
+	*now = now.Add(accountIDTTL)
+
+	d.setDown(true)
+
+	_, _ = of("alice", uidAlice), of("alice", uidAlice)
+
+	lookups(1, "an id once seen")
+
+	if _, err := ids.of(t.Context(), "test", 0); !errors.Is(err, errIDUnread) {
+		t.Errorf("no budget: %v", err)
 	}
+
+	lookups(0, "no budget")
 
 	d.setDown(false)
 
-	*now = now.Add(directoryPause)
-	_ = of("bob", "bob-3")
+	*now = now.Add(accountIDRetry)
+	_ = of("alice", uidAlice)
+
+	lookups(1, "alice after the failure")
+}
+
+// TestAccountIDBound: at the bound a new account displaces some, not all.
+func TestAccountIDBound(t *testing.T) {
+	_, ids, _, _ := newIDCache(t)
+
+	for i := range maxAccountIDs + 1 {
+		ids.remember(fmt.Sprint("u", i), fmt.Sprint("id", i))
+	}
+
+	want := maxAccountIDs - maxAccountIDs/10 + 1
+	if len(ids.byName) != want || len(ids.byID) != want {
+		t.Errorf("%d names and %d ids, want %d", len(ids.byName), len(ids.byID), want)
+	}
+
+	ids.remember(fmt.Sprint("u", maxAccountIDs), fmt.Sprint("id", maxAccountIDs))
+
+	if len(ids.byName) != want {
+		t.Errorf("an account known already displaced others: %d", len(ids.byName))
+	}
+}
+
+// TestAccountIDBudget: the lookups of one request take a bounded time in
+// all.
+func TestAccountIDBudget(t *testing.T) {
+	d := newUIDDirectory()
+	f := newSharing(t, withIDs(d))
+	sess := &session{account: "test", id: uidTest, own: f.test, srv: f.s, views: &views{store: f.store}, log: f.s.o.Log}
+
+	sess.views.lookups = accountIDBudget
+
+	if _, err := sess.idOf("alice"); !errors.Is(err, errIDUnread) || d.lookups != 0 {
+		t.Errorf("budget spent: %v, %d lookups", err, d.lookups)
+	}
+
+	sess.views.lookups = 0
+
+	if id, err := sess.idOf("alice"); err != nil || id != uidAlice || sess.views.lookups == 0 {
+		t.Errorf("%q, %v after %v", id, err, sess.views.lookups)
+	}
+}
+
+// TestAccountIDOutage: while the id of an owner cannot be read, the
+// session says that it is incomplete, and a download answers 503.
+func TestAccountIDOutage(t *testing.T) {
+	d := newUIDDirectory()
+	f := newSharing(t, withIDs(d))
+	d.broken = "alice"
+
+	short := sessionJSON(t, f.s)
+	if len(short.Accounts) != 2 {
+		t.Errorf("accounts %v", short.Accounts)
+	}
+
+	if w := do(t, f.s, http.MethodGet, PathDownload+uidAlice+"/Gx/m.eml?accept=message/rfc822", ""); w.Code != http.StatusServiceUnavailable ||
+		w.Header().Get("Retry-After") == "" {
+		t.Errorf("download: %d %v", w.Code, w.Header())
+	}
+
+	d.broken = ""
+	f.s.ids.now = func() time.Time { return time.Now().Add(accountIDPause) }
+
+	whole := sessionJSON(t, f.s)
+	if len(whole.Accounts) != 3 || whole.State == short.State {
+		t.Errorf("accounts %v, state %q after %q", whole.Accounts, whole.State, short.State)
+	}
+}
+
+// TestAccountIDFarOwner: an account the session lists is found by its id,
+// however many owners before it the session passes over.
+func TestAccountIDFarOwner(t *testing.T) {
+	d := newUIDDirectory()
+	f := newSharing(t, withIDs(d))
+
+	if err := f.bob.SetACL("Everyone", "test", "lr"); err != nil {
+		t.Fatal(err)
+	}
+
+	d.set("alice", "not an id")
+
+	one := func(o *Options) { o.Store = f.store; o.Sharing.MaxAccounts = 1 }
+
+	if a := sessionJSON(t, newTestServer(t, sharingOpts, one, withIDs(d))).Accounts; a["bob-3"].Name == "" {
+		t.Fatalf("accounts %v", a)
+	}
+
+	cold := newTestServer(t, sharingOpts, one, withIDs(d))
+	if res := mailCall(t, cold, "Mailbox/get", `{"accountId":"bob-3"}`); res["accountId"] != "bob-3" {
+		t.Errorf("%v", res)
+	}
+}
+
+// TestAccountIDPushOutage: a follower does not take an account for gone
+// whose id it cannot read, and finds it once it can.
+func TestAccountIDPushOutage(t *testing.T) {
+	d := newUIDDirectory()
+	f := newSharing(t, withIDs(d))
+	ids := f.s.ids
+	now := time.Now()
+	ids.now = func() time.Time { return now }
+
+	sess := &session{account: "test", id: uidTest, user: f.test, own: f.test, srv: f.s, views: &views{store: f.store}, log: f.s.o.Log}
+	defer sess.views.close()
+
+	sp := newSharedPush(f.s, sess, newWatchHub(f.store, 9, f.s.o.Log), 9)
+	defer sp.close()
+
+	saved := sp.all()
+
+	// The id is forgotten and cannot be read when the accounts are read
+	// again.
+	ids.forget("alice")
+
+	d.broken = "alice"
+	sp.fp = ""
+
+	if got := sp.check(true); len(got) != 0 || sp.accts[uidAlice] == nil || !sp.incomplete {
+		t.Errorf("reported %v, following %v", got, sp.accts)
+	}
+
+	// A follower that starts now does not know the account.
+	late := newSharedPush(f.s, sess, sp.hub, 9)
+	defer late.close()
+
+	if got := diffStates(saved, late.all(), !late.incomplete); len(got) != 0 || late.accts[uidAlice] != nil {
+		t.Errorf("a new follower reports %v, following %v", got, late.accts)
+	}
+
+	d.broken = ""
+	now = now.Add(accountIDPause)
+
+	if got := late.check(true); got[uidAlice][typeEmail] == "" || late.incomplete {
+		t.Errorf("the account came back with %v", got)
+	}
+
+	if got := sp.check(true); len(got) != 0 || sp.incomplete {
+		t.Errorf("reported %v", got)
+	}
+
+	// Gone for good.
+	if err := f.alice.SetACL("Team", "test", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	d.set("alice", "not an id")
+	ids.forget("alice")
+
+	sp.fp = ""
+
+	if got := sp.check(true); got[uidAlice][typeEmail] != stateRevoked {
+		t.Errorf("an account that went: %v", got)
+	}
+}
+
+// TestAccountIDPushOldKeys: the backlog of a subscription names no
+// account by an id from before the switch.
+func TestAccountIDPushOldKeys(t *testing.T) {
+	f := newSharing(t, withIDs(newUIDDirectory()))
+
+	sess := &session{account: "test", id: uidTest, user: f.test, own: f.test, srv: f.s, views: &views{store: f.store}, log: f.s.o.Log}
+	defer sess.views.close()
+
+	fo := &follow{shared: newSharedPush(f.s, sess, nil, 0), digest: "new", ack: map[string]pushAck{"p": {Digest: "old"}}}
+	defer fo.shared.close()
+
+	fo.rebuildPending(f.test, []*pushRecord{{ID: "p"}}, map[string]map[string]string{
+		"test": {typeShareNotification: "1"}, "alice": {typeEmail: "2"}, uidAlice: {typeEmail: "3"}})
+
+	if got := fo.pending["p"]; len(got) != 1 || got[uidAlice][typeEmail] != "3" {
+		t.Errorf("backlog %v", got)
+	}
 }
 
 // TestAccountIDTaken: an id belongs to one account; a rename takes it

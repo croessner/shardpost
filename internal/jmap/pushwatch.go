@@ -39,7 +39,7 @@ func (w *worker) watchAccount(ctx context.Context, svc *partitionService, accoun
 
 	f, err := w.startFollow(u, account, svc)
 	if err != nil {
-		w.o.Log.Warn("push worker: account state", "account", account, "err", err)
+		w.notFollowed(account, err)
 
 		return
 	}
@@ -90,6 +90,18 @@ func (w *worker) watchAccount(ctx context.Context, svc *partitionService, accoun
 			return
 		}
 	}
+}
+
+// notFollowed logs why a watcher did not start. Every scan starts it
+// again, so an account without an id is logged once.
+func (w *worker) notFollowed(account string, err error) {
+	if noSuchID(err) {
+		w.srv.logOnce("push:"+account, "push worker: account not followed: it has no account id", "account", account, "err", err)
+
+		return
+	}
+
+	w.o.Log.Warn("push worker: account state", "account", account, "err", err)
 }
 
 // awaitChange waits for something that may have changed: the account's
@@ -185,10 +197,7 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), accountIDLookupTimeout)
-	defer cancel()
-
-	id, err := w.srv.ids.of(ctx, account)
+	id, err := w.srv.ids.of(context.Background(), account, accountIDBudget)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +216,8 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 
 	if seen.Shared != nil {
 		// What changed in the shared accounts while no worker watched.
-		f.missed = diffStates(seen.Shared, f.shared.all())
+		// An account that cannot be read now is not reported as gone.
+		f.missed = diffStates(seen.Shared, f.shared.all(), !f.shared.incomplete)
 	}
 
 	f.rebuildPending(u, svc.subsOf(account), seen.Shared)
@@ -223,6 +233,17 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 func (f *follow) rebuildPending(u model.User, subs []*pushRecord, shared map[string]map[string]string) {
 	f.pending = map[string]map[string]map[string]string{}
 
+	// Only accounts the user has now: one that went is reported as
+	// revoked, and an id from before jmap.account_id_attribute was set
+	// names nothing.
+	current := map[string]map[string]string{}
+
+	for id, states := range shared {
+		if _, ok := f.shared.accts[id]; ok {
+			current[id] = states
+		}
+	}
+
 	for _, rec := range subs {
 		a, ok := f.ack[rec.ID]
 		if !ok {
@@ -236,7 +257,7 @@ func (f *follow) rebuildPending(u model.User, subs []*pushRecord, shared map[str
 			continue
 		}
 
-		changed := pushTypesFrom(u, f.shared.sess.personalID(), a.Seq, f.last, a.Digest != f.digest, shared)
+		changed := pushTypesFrom(u, f.shared.sess.personalID(), a.Seq, f.last, a.Digest != f.digest, current)
 
 		sc := filterChange(changed, rec.wants())
 		if sc == nil {
@@ -533,8 +554,9 @@ func (w *worker) collect(u model.User, account string, f *follow, full bool) (ma
 
 // diffStates are the entries of a StateChange from the states saved to
 // the states now: the types whose state differs, every type of an
-// account that is new, and an account that is gone as revoked.
-func diffStates(was, now map[string]map[string]string) map[string]map[string]string {
+// account that is new, and with gone an account that is not there any
+// more as revoked.
+func diffStates(was, now map[string]map[string]string, gone bool) map[string]map[string]string {
 	out := map[string]map[string]string{}
 
 	for id, ts := range now {
@@ -550,7 +572,7 @@ func diffStates(was, now map[string]map[string]string) map[string]map[string]str
 	}
 
 	for id := range was {
-		if _, ok := now[id]; !ok && id != "" {
+		if _, ok := now[id]; gone && !ok && id != "" {
 			if _, own := was[id][typeShareNotification]; !own {
 				out[id] = revokedStates()
 			}
