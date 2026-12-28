@@ -876,7 +876,7 @@ func (s *Server) openSharedWith(sess *session, owner string, refs []model.Shared
 // one per owner who shares a visible mailbox with the user, in the key
 // order of the user's pointers and at most SharingOptions.MaxAccounts of
 // them, and the public namespace when the user sees a folder in it. An
-// owner whose account cannot be read now is left out and logged, and
+// owner whose account cannot be read now is left out and
 // named in what the function returns beside the accounts: it is not gone,
 // and is listed again once it can be read.
 //
@@ -892,7 +892,7 @@ func (s *Server) openSharedWith(sess *session, owner string, refs []model.Shared
 func (s *Server) sharedAccounts(sess *session) ([]*account, *unreadOwners) {
 	var out []*account
 
-	left := &unreadOwners{owners: map[string]bool{}}
+	left := &unreadOwners{owners: map[string]error{}}
 
 	if s.o.Sharing.SharedPrefix != "" {
 		out = s.ownerAccounts(sess, left)
@@ -900,8 +900,7 @@ func (s *Server) sharedAccounts(sess *session) ([]*account, *unreadOwners) {
 
 	a, err := s.openShared(sess, model.PublicNamespace)
 	if err != nil {
-		sess.log.Warn("jmap: public account left out of the session", "err", err)
-		left.add(model.PublicNamespace, err)
+		left.owners[model.PublicNamespace] = err
 	} else if a != nil {
 		out = append(out, a)
 	}
@@ -913,25 +912,33 @@ func (s *Server) sharedAccounts(sess *session) ([]*account, *unreadOwners) {
 // shared accounts of a user were. Nothing is known of them, least of all
 // that they are gone.
 type unreadOwners struct {
-	owners map[string]bool
+	// owners are those owners and why each was not read.
+	owners map[string]error
 	// all is set when the user's pointers could not be read: any owner
 	// may be missing.
-	all bool
-	// ids is set when the account id of one could not be read.
-	ids bool
-}
-
-// add records an owner and why it was not read.
-func (u *unreadOwners) add(owner string, err error) {
-	u.owners[owner] = true
-	u.ids = u.ids || errors.Is(err, errIDUnread)
+	all error
 }
 
 // any reports whether an owner may be missing.
-func (u *unreadOwners) any() bool { return u.all || len(u.owners) > 0 }
+func (u *unreadOwners) any() bool { return u != nil && (u.all != nil || len(u.owners) > 0) }
 
 // has reports whether this owner may be missing.
-func (u *unreadOwners) has(owner string) bool { return u.all || u.owners[owner] }
+func (u *unreadOwners) has(owner string) bool {
+	return u != nil && (u.all != nil || u.owners[owner] != nil)
+}
+
+// log warns of the owners left out that were not left out before.
+func (u *unreadOwners) log(sess *session, before *unreadOwners) {
+	if u.all != nil && (before == nil || before.all == nil) {
+		sess.log.Warn("jmap: shared mailboxes not read", "err", u.all)
+	}
+
+	for owner, err := range u.owners {
+		if !before.has(owner) {
+			sess.log.Warn("jmap: shared account left out of the session", "shared", owner, "err", err)
+		}
+	}
+}
 
 // ownerAccounts walks the owners the user's pointers name for
 // sharedAccounts.
@@ -943,9 +950,7 @@ func (s *Server) ownerAccounts(sess *session, left *unreadOwners) []*account {
 	for owner := ""; len(out) < s.o.Sharing.MaxAccounts && budget > 0; {
 		next, ok, err := model.NextSharedOwner(sess.own, owner)
 		if err != nil {
-			sess.log.Warn("jmap: shared mailboxes not read", "err", err)
-
-			left.all = true
+			left.all = err
 		}
 
 		if err != nil || !ok || next == owner {
@@ -977,8 +982,7 @@ func (s *Server) ownerAccount(sess *session, owner string, budget int, left *unr
 
 	refs, err := s.ownerRefs(sess.own, owner)
 	if err != nil {
-		sess.log.Warn("jmap: shared account left out of the session", "shared", owner, "err", err)
-		left.add(owner, err)
+		left.owners[owner] = err
 
 		return nil, 1
 	}
@@ -992,11 +996,41 @@ func (s *Server) ownerAccount(sess *session, owner string, budget int, left *unr
 
 	a, err := s.openSharedWith(sess, owner, refs)
 	if err != nil {
-		sess.log.Warn("jmap: shared account left out of the session", "shared", owner, "err", err)
-		left.add(owner, err)
+		left.owners[owner] = err
 	}
 
 	return a, max(len(refs), 1)
+}
+
+// pointersFingerprint is the part of sharingFingerprint the user's
+// pointers make up.
+func (s *Server) pointersFingerprint(sess *session, h io.Writer) {
+	// The first MaxSessionPointers pointers in key order: one bounded
+	// read however many pointers others have written for the user;
+	// that the registry holds more is part of the fingerprint.
+	refs, more, err := model.ListSharedN(sess.own, "", s.sessionPointers())
+	if more {
+		_, _ = h.Write([]byte("shared:more\n"))
+	}
+
+	if err != nil {
+		// An error is a state of its own; the next good read changes
+		// it back, and a client fetches the session again.
+		sess.log.Warn("jmap: shared mailboxes not read", "err", err)
+
+		_, _ = h.Write([]byte("shared:unreadable\n"))
+	}
+
+	for i, r := range refs {
+		if (i == 0 || refs[i-1].Owner != r.Owner) && s.ids.unread(r.Owner) {
+			// The session is short of this account. Once its id can
+			// be read the state changes, and a client fetches the
+			// session again.
+			_, _ = h.Write([]byte(r.Owner + ":unread\n"))
+		}
+
+		_, _ = h.Write([]byte(r.Owner + "/" + r.Mailbox + ":" + strconv.FormatUint(r.Gen, 10) + "\n"))
+	}
 }
 
 // sharingFingerprint summarises what the shared accounts of a session
@@ -1019,25 +1053,7 @@ func (s *Server) sharingFingerprint(sess *session) string {
 	h := sha256.New()
 
 	if sh.SharedPrefix != "" {
-		// The first MaxSessionPointers pointers in key order: one bounded
-		// read however many pointers others have written for the user;
-		// that the registry holds more is part of the fingerprint.
-		refs, more, err := model.ListSharedN(sess.own, "", s.sessionPointers())
-		if more {
-			_, _ = h.Write([]byte("shared:more\n"))
-		}
-
-		if err != nil {
-			// An error is a state of its own; the next good read changes
-			// it back, and a client fetches the session again.
-			sess.log.Warn("jmap: shared mailboxes not read", "err", err)
-
-			_, _ = h.Write([]byte("shared:unreadable\n"))
-		}
-
-		for _, r := range refs {
-			_, _ = h.Write([]byte(r.Owner + "/" + r.Mailbox + ":" + strconv.FormatUint(r.Gen, 10) + "\n"))
-		}
+		s.pointersFingerprint(sess, h)
 	}
 
 	if sh.PublicPrefix != "" {

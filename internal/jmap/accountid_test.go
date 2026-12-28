@@ -384,6 +384,23 @@ func TestAccountIDDirectory(t *testing.T) {
 	lookups(1, "alice after the failure")
 }
 
+// TestAccountIDShortTime: hardly any time says nothing about the backend;
+// the account is unread, and the next caller asks again.
+func TestAccountIDShortTime(t *testing.T) {
+	d, ids, _, _ := newIDCache(t)
+	d.setDown(true)
+
+	for range 2 {
+		if _, err := ids.of(t.Context(), "test", time.Millisecond); !errors.Is(err, errIDUnread) || !ids.unread("test") {
+			t.Errorf("a short budget: %v", err)
+		}
+	}
+
+	if d.lookups != 2 {
+		t.Errorf("%d lookups, want 2", d.lookups)
+	}
+}
+
 // TestAccountIDBound: at the bound a new account displaces some, not all.
 func TestAccountIDBound(t *testing.T) {
 	_, ids, _, _ := newIDCache(t)
@@ -425,16 +442,39 @@ func TestAccountIDBudget(t *testing.T) {
 }
 
 // TestAccountIDOutage: while the id of an owner cannot be read, the
-// session says that it is incomplete, and a download answers 503.
+// session has another state, the one the API responses carry as well, so
+// that a client fetches it again when that is of use only; a download
+// answers 503.
 func TestAccountIDOutage(t *testing.T) {
 	d := newUIDDirectory()
 	f := newSharing(t, withIDs(d))
 	d.broken = "alice"
 
-	short := sessionJSON(t, f.s)
-	if len(short.Accounts) != 2 {
-		t.Errorf("accounts %v", short.Accounts)
+	apiState := func() string {
+		t.Helper()
+
+		var res struct{ SessionState string }
+		if err := json.Unmarshal(do(t, f.s, http.MethodPost, PathAPI,
+			`{"using":["`+CapCore+`"],"methodCalls":[["Core/echo",{},"0"]]}`).Body.Bytes(), &res); err != nil {
+			t.Fatal(err)
+		}
+
+		return res.SessionState
 	}
+
+	short := sessionJSON(t, f.s)
+	if len(short.Accounts) != 2 || apiState() != short.State {
+		t.Errorf("accounts %v, state %q, API %q", short.Accounts, short.State, apiState())
+	}
+
+	// Nothing asked for the account since: the client is made to.
+	f.s.ids.now = func() time.Time { return time.Now().Add(accountIDPause + accountIDUnread) }
+
+	if apiState() == short.State {
+		t.Error("the API responses still carry the state of the short session")
+	}
+
+	f.s.ids.now = time.Now
 
 	if w := do(t, f.s, http.MethodGet, PathDownload+uidAlice+"/Gx/m.eml?accept=message/rfc822", ""); w.Code != http.StatusServiceUnavailable ||
 		w.Header().Get("Retry-After") == "" {
@@ -445,7 +485,7 @@ func TestAccountIDOutage(t *testing.T) {
 	f.s.ids.now = func() time.Time { return time.Now().Add(accountIDPause) }
 
 	whole := sessionJSON(t, f.s)
-	if len(whole.Accounts) != 3 || whole.State == short.State {
+	if len(whole.Accounts) != 3 || whole.State == short.State || apiState() != whole.State {
 		t.Errorf("accounts %v, state %q after %q", whole.Accounts, whole.State, short.State)
 	}
 }
@@ -498,7 +538,7 @@ func TestAccountIDPushOutage(t *testing.T) {
 	d.broken = "alice"
 	sp.fp = ""
 
-	if got := sp.check(true); len(got) != 0 || sp.accts[uidAlice] == nil || !sp.incomplete {
+	if got := sp.check(true); len(got) != 0 || sp.accts[uidAlice] == nil || !sp.unread.any() {
 		t.Errorf("reported %v, following %v", got, sp.accts)
 	}
 
@@ -506,28 +546,48 @@ func TestAccountIDPushOutage(t *testing.T) {
 	late := newSharedPush(f.s, sess, sp.hub, 9)
 	defer late.close()
 
-	if got := diffStates(saved, late.all(), !late.incomplete); len(got) != 0 || late.accts[uidAlice] != nil {
+	fo := &follow{shared: late, unsettled: map[string]map[string]string{uidAlice: saved[uidAlice], "left": {typeEmail: "1"}}}
+
+	if got := changedStates(saved, late.all()); len(got) != 0 || late.accts[uidAlice] != nil || fo.settle() != nil {
 		t.Errorf("a new follower reports %v, following %v", got, late.accts)
 	}
 
 	d.broken = ""
 	now = now.Add(accountIDPause)
 
-	if got := late.check(true); got[uidAlice][typeEmail] == "" || late.incomplete {
+	if got := late.check(true); got[uidAlice][typeEmail] == "" || late.unread.any() {
 		t.Errorf("the account came back with %v", got)
 	}
 
-	if got := sp.check(true); len(got) != 0 || sp.incomplete {
+	checkUnsettled(t, fo)
+
+	if got := sp.check(true); len(got) != 0 || sp.unread.any() {
 		t.Errorf("reported %v", got)
 	}
 
-	// Gone for good.
+	checkGone(t, f, d, sp)
+}
+
+// checkUnsettled: with every account read, it can be told which one went
+// meanwhile, once.
+func checkUnsettled(t *testing.T, fo *follow) {
+	t.Helper()
+
+	if got := fo.settle(); len(got) != 1 || got["left"][typeEmail] != stateRevoked || fo.settle() != nil {
+		t.Errorf("settled with %v", got)
+	}
+}
+
+// checkGone: an account that went is still reported as revoked.
+func checkGone(t *testing.T, f *sharing, d *uidDirectory, sp *sharedPush) {
+	t.Helper()
+
 	if err := f.alice.SetACL("Team", "test", ""); err != nil {
 		t.Fatal(err)
 	}
 
 	d.set("alice", "not an id")
-	ids.forget("alice")
+	f.s.ids.forget("alice")
 
 	sp.fp = ""
 

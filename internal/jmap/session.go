@@ -69,7 +69,6 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 // (sharingFingerprint), which is cheap to read and changes whenever the
 // shared accounts can.
 func (s *Server) session(sess *session, base string, shared bool) *Session {
-	account := sess.account
 	id := sess.personalID()
 
 	out := &Session{
@@ -89,7 +88,7 @@ func (s *Server) session(sess *session, base string, shared bool) *Session {
 		},
 		Accounts:        map[string]Account{id: s.account(sess)},
 		PrimaryAccounts: map[string]string{CapMail: id, CapQuota: id, CapBlob: id, CapPrincipals: id},
-		Username:        account,
+		Username:        sess.account,
 		APIURL:          base + PathAPI,
 		DownloadURL:     base + PathDownload + "{accountId}/{blobId}/{name}?accept={type}",
 		UploadURL:       base + PathUpload + "{accountId}/",
@@ -115,23 +114,21 @@ func (s *Server) session(sess *session, base string, shared bool) *Session {
 		out.Capabilities[CapWebPushVAPID] = mustRaw(map[string]string{"applicationServerKey": s.o.Push.VAPIDPublicKey})
 	}
 
-	sharing := s.sharingFingerprint(sess)
-	out.State = sessionState(out, sharing)
+	// The shared accounts are read before the state, which names the
+	// owners whose account ids could not be.
+	var others []*account
 
 	if shared {
 		accounts, left := s.sharedAccounts(sess)
+		left.log(sess, nil)
 
-		// Without the account id of an owner the list is short of an
-		// account the user still has. The state says so: the next API
-		// response names the usual one, and the client fetches the
-		// session again.
-		if left.ids {
-			out.State = sessionState(out, sharing+"\nincomplete")
-		}
+		others = accounts
+	}
 
-		for _, a := range accounts {
-			out.Accounts[a.id] = s.sharedAccountObject(a)
-		}
+	out.State = sessionState(out, s.sharingFingerprint(sess))
+
+	for _, a := range others {
+		out.Accounts[a.id] = s.sharedAccountObject(a)
 	}
 
 	return out

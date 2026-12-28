@@ -363,8 +363,8 @@ func TestPushWorkerSharedAccounts(t *testing.T) {
 	}
 }
 
-// TestDiffStates: what a new worker pushes from a saved state.
-func TestDiffStates(t *testing.T) {
+// TestStateDifferences: what a new worker pushes from a saved state.
+func TestStateDifferences(t *testing.T) {
 	was := map[string]map[string]string{
 		"alice": {typeEmail: "1-a", typeMailbox: "1-b"},
 		"gone":  {typeEmail: "4-x"},
@@ -375,7 +375,9 @@ func TestDiffStates(t *testing.T) {
 		"new":   {typeEmail: "5-y"},
 	}
 
-	got := diffStates(was, now, true)
+	got := changedStates(was, now)
+	mergeChanges(got, goneStates(was, now))
+
 	if got["alice"][typeEmail] != "2-a" || got["alice"][typeMailbox] != "" || got["new"][typeEmail] != "5-y" ||
 		got["gone"][typeEmail] != stateRevoked || got["test"] != nil {
 		t.Errorf("diff %+v", got)

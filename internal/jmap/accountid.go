@@ -42,6 +42,11 @@ const (
 	accountIDRetry = 30 * time.Second
 	accountIDPause = 5 * time.Second
 
+	// accountIDUnread is how long the session state names an account
+	// whose lookup failed. Then a client fetches the session again, and
+	// the lookup is repeated even if nothing else asks for it.
+	accountIDUnread = time.Minute
+
 	// accountIDBudget bounds the time the lookups of one request take in
 	// all, and with it a single one.
 	accountIDBudget = 5 * time.Second
@@ -167,11 +172,7 @@ func (d *accountIDs) of(ctx context.Context, name string, budget time.Duration) 
 	}
 
 	if budget <= 0 {
-		if ok && known.err == nil {
-			return known.id, nil
-		}
-
-		return "", fmt.Errorf("%w: account %q: no time left to ask", errIDUnread, name)
+		return d.unanswered(name, fmt.Errorf("%w: account %q: no time left to ask", errIDUnread, name), false)
 	}
 
 	res, err := d.lookup(ctx, name, budget)
@@ -190,8 +191,9 @@ func (d *accountIDs) of(ctx context.Context, name string, budget time.Duration) 
 		return "", err
 	}
 
-	// A caller that went away says nothing about the backend.
-	return d.unanswered(name, fmt.Errorf("%w: %w", errIDUnread, err), ctx.Err() == nil)
+	// A caller that went away, or had hardly any time left, says nothing
+	// about the backend: the next one asks at once.
+	return d.unanswered(name, fmt.Errorf("%w: %w", errIDUnread, err), ctx.Err() == nil && budget >= accountIDBudget/5)
 }
 
 // known is what is remembered of an account.
@@ -204,17 +206,29 @@ func (d *accountIDs) known(name string) (accountIDEntry, bool) {
 	return e, ok
 }
 
+// unread reports whether the last lookup of an account failed a short
+// while ago and its id is not known.
+func (d *accountIDs) unread(name string) bool {
+	if d == nil {
+		return false
+	}
+
+	e, ok := d.known(name)
+
+	return ok && errors.Is(e.err, errIDUnread) && d.now().Before(e.until.Add(accountIDUnread))
+}
+
 // unanswered is the id of an account the backend gave no answer for: the
-// one last seen, since an id does not change, or err. With note, the
+// one last seen, since an id does not change, or err. With pause, the
 // account is not asked for again for a moment. Another account is: the
 // failure may be this one's alone.
-func (d *accountIDs) unanswered(name string, err error, note bool) (string, error) {
+func (d *accountIDs) unanswered(name string, err error, pause bool) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
 	e, ok := d.byName[name]
 	if ok && e.err == nil {
-		if note {
+		if pause {
 			e.until = d.now().Add(accountIDRetry)
 			d.byName[name] = e
 		}
@@ -222,9 +236,12 @@ func (d *accountIDs) unanswered(name string, err error, note bool) (string, erro
 		return e.id, nil
 	}
 
-	if note {
-		d.put(name, accountIDEntry{err: err, until: d.now().Add(accountIDPause)})
+	until := d.now()
+	if pause {
+		until = until.Add(accountIDPause)
 	}
+
+	d.put(name, accountIDEntry{err: err, until: until})
 
 	return "", err
 }

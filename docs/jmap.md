@@ -2073,8 +2073,9 @@ another account later. Clients keep what they store under this id.
   lookup, which is kept for 15 minutes, and longer while the backend does
   not answer. An owner without a usable id is left out of the session.
   While the id of one cannot be read, the session is short of that
-  account and carries another `state` than the API responses, so a client
-  fetches it again; push does not report the account as revoked.
+  account. The session state says so and changes when the id can be read,
+  or after a minute, so a client fetches the session again. Push does not
+  report the account as revoked.
 - Each process checks for two accounts with one id among the accounts it
   has seen. That catches a mistake in the directory sooner or later, it
   does not replace the uniqueness there.

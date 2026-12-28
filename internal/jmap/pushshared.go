@@ -182,11 +182,11 @@ type sharedPush struct {
 	maxWatches int
 
 	fp string
-	// incomplete is set while an owner's account could not be read; the
-	// next poll reads the accounts again.
-	incomplete bool
-	accts      map[string]*sharedTrack
-	notices    string
+	// unread are the owners whose accounts could not be read; while there
+	// are any, the next poll reads the accounts again.
+	unread  *unreadOwners
+	accts   map[string]*sharedTrack
+	notices string
 
 	mu    sync.Mutex
 	dirty map[string]bool
@@ -291,10 +291,10 @@ func (sp *sharedPush) rebuild(report bool) map[string]map[string]string {
 		return out
 	}
 
-	now, left := sp.read()
+	now := sp.read()
 
 	for id, t := range sp.accts {
-		if _, ok := now[id]; ok || left.has(t.a.owner) {
+		if _, ok := now[id]; ok || sp.unread.has(t.a.owner) {
 			continue
 		}
 
@@ -342,7 +342,7 @@ func (sp *sharedPush) rebuild(report bool) map[string]map[string]string {
 
 // read opens the shared accounts, as the session resource lists them, by
 // account id.
-func (sp *sharedPush) read() (map[string]*account, *unreadOwners) {
+func (sp *sharedPush) read() map[string]*account {
 	if sp.sess.views != nil {
 		// The views live as long as the follower; each read of the
 		// accounts is a request of its own.
@@ -350,14 +350,15 @@ func (sp *sharedPush) read() (map[string]*account, *unreadOwners) {
 	}
 
 	accounts, left := sp.srv.sharedAccounts(sp.sess)
-	sp.incomplete = left.any()
+	left.log(sp.sess, sp.unread)
+	sp.unread = left
 
 	now := map[string]*account{}
 	for _, a := range accounts {
 		now[a.id] = a
 	}
 
-	return now, left
+	return now
 }
 
 // drop stops following an account.
@@ -561,7 +562,7 @@ func (sp *sharedPush) check(full bool) map[string]map[string]string {
 
 	var out map[string]map[string]string
 
-	if full && sp.sharingOn() && (sp.incomplete || sp.pushFingerprint() != sp.fp) {
+	if full && sp.sharingOn() && (sp.unread.any() || sp.pushFingerprint() != sp.fp) {
 		out = sp.rebuild(true)
 	} else {
 		out = sp.checkAccounts(full, dirty)

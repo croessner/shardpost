@@ -162,9 +162,12 @@ type follow struct {
 	shared *sharedPush
 	digest string
 	missed map[string]map[string]string
-	views  *views
-	ack    map[string]pushAck
-	epoch  uint64
+	// unsettled are the shared states last saved, kept while an account
+	// cannot be read: until then nobody knows which of them are gone.
+	unsettled map[string]map[string]string
+	views     *views
+	ack       map[string]pushAck
+	epoch     uint64
 	// pending is subscription id -> account -> type -> state.
 	pending map[string]map[string]map[string]string
 	// dirty asks for a save before the first round (a new subscription
@@ -216,8 +219,8 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 
 	if seen.Shared != nil {
 		// What changed in the shared accounts while no worker watched.
-		// An account that cannot be read now is not reported as gone.
-		f.missed = diffStates(seen.Shared, f.shared.all(), !f.shared.incomplete)
+		f.missed = changedStates(seen.Shared, f.shared.all())
+		f.unsettled = seen.Shared
 	}
 
 	f.rebuildPending(u, svc.subsOf(account), seen.Shared)
@@ -548,15 +551,28 @@ func (w *worker) collect(u model.User, account string, f *follow, full bool) (ma
 	f.missed = nil
 
 	mergeChanges(changed, f.shared.check(full))
+	mergeChanges(changed, f.settle())
 
 	return changed, false
 }
 
-// diffStates are the entries of a StateChange from the states saved to
-// the states now: the types whose state differs, every type of an
-// account that is new, and with gone an account that is not there any
-// more as revoked.
-func diffStates(was, now map[string]map[string]string, gone bool) map[string]map[string]string {
+// settle reports the accounts that went while no worker watched, once
+// every account can be read: one that cannot is not gone.
+func (f *follow) settle() map[string]map[string]string {
+	if f.unsettled == nil || f.shared.unread.any() {
+		return nil
+	}
+
+	gone := goneStates(f.unsettled, f.shared.all())
+	f.unsettled = nil
+
+	return gone
+}
+
+// changedStates are the entries of a StateChange from the states saved to
+// the states now: the types whose state differs, and every type of an
+// account that is new.
+func changedStates(was, now map[string]map[string]string) map[string]map[string]string {
 	out := map[string]map[string]string{}
 
 	for id, ts := range now {
@@ -571,8 +587,16 @@ func diffStates(was, now map[string]map[string]string, gone bool) map[string]map
 		}
 	}
 
+	return out
+}
+
+// goneStates are the entries of a StateChange for the accounts that are
+// not there any more, as revoked.
+func goneStates(was, now map[string]map[string]string) map[string]map[string]string {
+	out := map[string]map[string]string{}
+
 	for id := range was {
-		if _, ok := now[id]; gone && !ok && id != "" {
+		if _, ok := now[id]; !ok && id != "" {
 			if _, own := was[id][typeShareNotification]; !own {
 				out[id] = revokedStates()
 			}
