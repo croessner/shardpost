@@ -55,8 +55,10 @@ type account struct {
 	// id is the account id, owner the namespace in the store, login the
 	// account the request authenticated as.
 	id, owner, login string
-	personal         bool
-	public           bool
+	// loginID is the account id of login.
+	loginID  string
+	personal bool
+	public   bool
 	// srv bounds and logs what a shared account examines; loc is the
 	// locator the call read last, which blobReadable reuses.
 	srv *Server
@@ -67,8 +69,8 @@ type account struct {
 }
 
 // personalAccount is the account of the authenticated user.
-func personalAccount(login string, u model.User) *account {
-	return &account{id: accountID(login), owner: login, login: login, user: u, own: u, personal: true}
+func personalAccount(id, login string, u model.User) *account {
+	return &account{id: id, owner: login, login: login, loginID: id, user: u, own: u, personal: true}
 }
 
 // load reads the mailboxes the user may see in a shared account, with
@@ -761,7 +763,7 @@ func sharingDefaults(o SharingOptions) SharingOptions {
 // nothing with the user and one the user has no rights in are all
 // accountNotFound, so that whether an account exists is never revealed.
 func (s *Server) resolveAccount(sess *session, id string) (*account, *methodError) {
-	if id == "" || id == accountID(sess.account) {
+	if id == "" || id == sess.personalID() {
 		return sess.home(), nil
 	}
 
@@ -784,39 +786,44 @@ func (s *Server) resolveAccount(sess *session, id string) (*account, *methodErro
 // the user's own pointers named it, so an id a client makes up opens
 // nothing.
 func (s *Server) sharedAccount(sess *session, id string) (*account, error) {
+	owner, err := s.ownerOf(sess, id)
+	if err != nil {
+		return nil, err
+	}
+
 	switch {
-	case id == model.PublicNamespace:
-		return s.openShared(sess, id)
-	case s.o.Sharing.SharedPrefix == "" || id == "" || strings.HasPrefix(id, "~") || id == sess.account:
+	case owner == model.PublicNamespace:
+		return s.openShared(sess, owner)
+	case s.o.Sharing.SharedPrefix == "" || owner == "" || strings.HasPrefix(owner, "~") || owner == sess.account:
 		return nil, nil
 	}
 
-	return s.openShared(sess, id)
+	return s.openShared(sess, owner)
 }
 
 // openShared opens a shared account, or returns nil when the user sees
 // no mailbox in it. An owner's account starts from the user's pointers
 // to that owner, a bounded read of the user's own registry; without one
 // the owner's namespace is not opened at all.
-func (s *Server) openShared(sess *session, id string) (*account, error) {
-	if id == model.PublicNamespace {
-		return s.openSharedWith(sess, id, nil)
+func (s *Server) openShared(sess *session, owner string) (*account, error) {
+	if owner == model.PublicNamespace {
+		return s.openSharedWith(sess, owner, nil)
 	}
 
-	refs, err := s.ownerRefs(sess.own, id)
+	refs, err := s.ownerRefs(sess.own, owner)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.openSharedWith(sess, id, refs)
+	return s.openSharedWith(sess, owner, refs)
 }
 
 // openSharedWith is openShared with the owner's pointers already read.
-func (s *Server) openSharedWith(sess *session, id string, refs []model.SharedRef) (*account, error) {
-	a := &account{id: id, owner: id, login: sess.account, own: sess.own, srv: s}
+func (s *Server) openSharedWith(sess *session, owner string, refs []model.SharedRef) (*account, error) {
+	a := &account{owner: owner, login: sess.account, loginID: sess.personalID(), own: sess.own, srv: s}
 
 	switch {
-	case id == model.PublicNamespace:
+	case owner == model.PublicNamespace:
 		if s.o.Sharing.PublicPrefix == "" {
 			return nil, nil
 		}
@@ -825,6 +832,19 @@ func (s *Server) openSharedWith(sess *session, id string, refs []model.SharedRef
 	case len(refs) == 0:
 		return nil, nil
 	}
+
+	id, err := s.ids.of(sess.context(), owner)
+	if noSuchID(err) {
+		s.logOnce("id:"+owner, "jmap: shared account left out: it has no account id", "shared", owner, "err", err)
+
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	a.id = id
 
 	u, err := sess.views.get(a.owner)
 	if err != nil {
@@ -1062,7 +1082,7 @@ func (s *Server) sharedAccountObject(a *account) Account {
 	// An owner's account is owned by a principal (RFC 9670 1.5.2); the
 	// public folders belong to nobody.
 	if !a.public {
-		out.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(a.login, a.owner))
+		out.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(a.loginID, a.owner))
 	}
 
 	return out

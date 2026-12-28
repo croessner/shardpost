@@ -122,7 +122,7 @@ func blobGet(_ context.Context, sess *session, args json.RawMessage) (any, *meth
 		return nil, &methodError{Type: errServerFail, Description: descNoBlobs}
 	}
 
-	out := &blobGetResponse{AccountID: accountID(sess.account), List: []map[string]any{}, NotFound: []string{}}
+	out := &blobGetResponse{AccountID: sess.personalID(), List: []map[string]any{}, NotFound: []string{}}
 	budget := sess.limits.MaxSizeBlobGet
 	seen := map[string]bool{}
 
@@ -425,7 +425,7 @@ func blobLookup(_ context.Context, sess *session, args json.RawMessage) (any, *m
 		list = append(list, blobInfo{ID: ref, MatchedIDs: matched})
 	}
 
-	return &blobLookupResponse{AccountID: accountID(sess.account), List: list, NotFound: []string{}}, nil
+	return &blobLookupResponse{AccountID: sess.personalID(), List: list, NotFound: []string{}}, nil
 }
 
 // blobLookupResponse is what Blob/lookup answers. notFound stays empty:

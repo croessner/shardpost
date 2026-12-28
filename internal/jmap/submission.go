@@ -450,7 +450,7 @@ func emailSubmissionGet(_ context.Context, sess *session, args json.RawMessage) 
 		return nil, &methodError{Type: errServerFail, Description: err.Error()}
 	}
 
-	out := &getResponse{AccountID: accountID(sess.account), State: stateString(b.State),
+	out := &getResponse{AccountID: sess.personalID(), State: stateString(b.State),
 		List: []map[string]any{}, NotFound: []string{}}
 
 	var ids []string
@@ -506,7 +506,7 @@ func emailSubmissionChanges(_ context.Context, sess *session, args json.RawMessa
 // submissionDelta folds the log entries after since into created,
 // updated and destroyed.
 func submissionDelta(sess *session, b *submissionBook, since uint64, maxChanges *uint64) *changesResponse {
-	out := &changesResponse{AccountID: accountID(sess.account), OldState: stateString(since), NewState: stateString(since),
+	out := &changesResponse{AccountID: sess.personalID(), OldState: stateString(since), NewState: stateString(since),
 		Created: []string{}, Updated: []string{}, Destroyed: []string{}}
 
 	kind := map[string]string{}
@@ -691,7 +691,7 @@ func emailSubmissionQuery(_ context.Context, sess *session, args json.RawMessage
 		ids = append(ids, s.ID)
 	}
 
-	return page(accountID(sess.account), stateString(b.State), ids, &req.paging)
+	return page(sess.personalID(), stateString(b.State), ids, &req.paging)
 }
 
 // emailSubmissionQueryChanges implements EmailSubmission/queryChanges:

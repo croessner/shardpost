@@ -198,7 +198,7 @@ func newUploader(sess *session) (*uploader, error) {
 	}
 
 	return &uploader{sess: sess, cache: cache, left: sess.limits.MaxSizeBlobSet,
-		out: &blobUploadResponse{AccountID: accountID(sess.account),
+		out: &blobUploadResponse{AccountID: sess.personalID(),
 			Created: map[string]map[string]any{}, NotCreated: map[string]*setError{}}}, nil
 }
 
@@ -237,7 +237,7 @@ func (u *uploader) upload(cid string, spec *uploadSpec) {
 
 	// The upload endpoint's answer, and the id RFC 9404 4.1 adds.
 	out.Created[cid] = map[string]any{propID: guid, propBlobID: guid, partType: typ, propSize: size,
-		propAccountID: accountID(sess.account)}
+		propAccountID: sess.personalID()}
 	sess.created[cid] = guid
 }
 

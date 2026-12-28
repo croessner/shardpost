@@ -174,6 +174,15 @@ func TestServeWithoutWorkers(t *testing.T) {
 	}
 }
 
+// writeTestFile writes a file of a test.
+func writeTestFile(t *testing.T, path string, data []byte) {
+	t.Helper()
+
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestRunnerWithOverlayConfigmap: the runner starts with the
 // configmap of the example overlay as its configuration, without the
 // TLS, VAPID and Nauthilus secrets that configmap names in the
@@ -192,16 +201,12 @@ func TestRunnerWithOverlayConfigmap(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.yaml")
 
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, path, raw)
 
 	// The runner sends delayed submissions and redirects, so it reads the
 	// relay's password, unlike the secrets above.
 	relayPassword := filepath.Join(dir, "relay-password")
-	if err := os.WriteFile(relayPassword, []byte("test"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, relayPassword, []byte("test"))
 
 	// The cluster and the health port of this test; everything else as
 	// the configmap says (unknown paths included).

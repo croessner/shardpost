@@ -357,7 +357,7 @@ func sortedAccountIDs(m map[string]*account) []string {
 	}
 
 	sort.Slice(ids, func(i, j int) bool {
-		pi, pj := ids[i] == model.PublicNamespace, ids[j] == model.PublicNamespace
+		pi, pj := m[ids[i]].public, m[ids[j]].public
 		if pi != pj {
 			return pj
 		}
@@ -594,7 +594,7 @@ func (sp *sharedPush) checkNotices(out map[string]map[string]string) {
 		n = stateString(0)
 	}
 
-	out[accountID(sp.sess.account)] = map[string]string{typeShareNotification: n}
+	out[sp.sess.personalID()] = map[string]string{typeShareNotification: n}
 }
 
 // sortedTrackIDs are the ids of the tracks in order.
@@ -619,7 +619,7 @@ func (sp *sharedPush) all() map[string]map[string]string {
 	}
 
 	if sp.notices != "" {
-		out[accountID(sp.sess.account)] = map[string]string{typeShareNotification: sp.notices}
+		out[sp.sess.personalID()] = map[string]string{typeShareNotification: sp.notices}
 	}
 
 	return out

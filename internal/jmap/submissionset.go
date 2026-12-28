@@ -148,7 +148,7 @@ func newSubmissionRun(ctx context.Context, sess *session, opts *SubmissionOption
 	}
 
 	return &submissionRun{sess: sess, opts: opts, kv: kv, idents: idents, loc: loc,
-		out: newSetResponse(accountID(sess.account), state), emailOf: map[string]string{}}, nil
+		out: newSetResponse(sess.personalID(), state), emailOf: map[string]string{}}, nil
 }
 
 // submissionCreate is what a client gives a new submission.
@@ -882,7 +882,7 @@ func (r *submissionRun) onSuccess(ctx context.Context, req *submissionSetRequest
 		return nil
 	}
 
-	args, _ := json.Marshal(map[string]any{"accountId": accountID(r.sess.account), "update": update, "destroy": destroy})
+	args, _ := json.Marshal(map[string]any{"accountId": r.sess.personalID(), "update": update, "destroy": destroy})
 
 	res, merr := emailSet(ctx, r.sess, args)
 	if merr != nil {

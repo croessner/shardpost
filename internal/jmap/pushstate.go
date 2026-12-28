@@ -127,11 +127,10 @@ func mergeAcks(cur, mine map[string]pushAck, live map[string]bool) map[string]pu
 // state the watcher stands at; and, when the digest of the shared
 // states differs, every type of every shared account the watcher knows
 // (coarse, but rare: a backoff across a change of a shared account).
-func pushTypesFrom(u model.User, account string, since uint64, upto uint64, digestDiffers bool,
+func pushTypesFrom(u model.User, own string, since uint64, upto uint64, digestDiffers bool,
 	shared map[string]map[string]string,
 ) map[string]map[string]string {
 	changed := map[string]map[string]string{}
-	own := accountID(account)
 
 	for since < upto {
 		types, next, err := changedTypes(u, since, nil)

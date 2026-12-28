@@ -828,8 +828,9 @@ with `accountIdForPrincipal` (the personal account) and `principalId`
 owner. The public account belongs to nobody and has none.
 
 A principal is an account of this server, of type `individual`. Its id
-is the canonical account name — the same string that is its account id,
-its ACL identifier and, where it is an address, its `email` — so a
+is the canonical account name — the same string that is its ACL
+identifier and, where it is an address, its `email`, and its account id
+unless [`jmap.account_id_attribute`](#account-ids) is set — so a
 principal id tells a caller nothing it does not already know. `name` is
 the account name as well: display names are the directory's, and a
 principal looks the same however it was found. `description` and
@@ -1880,11 +1881,10 @@ from.
 | `/jmap/eventsource/?types=…&closeafter=…&ping=…` | GET | Event source (see Push) |
 | `/jmap/healthz` | GET | Backend check: no login, no side effects |
 
-The account id is the canonical account name. It is already stable,
-unique within the server and the thing every log line names; an opaque
-number would only add a mapping to keep correct. The accounts other
+The account id is the canonical account name, or the value of an
+attribute (see [Account ids](#account-ids)). The accounts other
 namespaces share with the user are listed beside it, with the owner's
-account name or `~public` as their id (see [Sharing](#sharing)).
+account id, or `~public`, as their id (see [Sharing](#sharing)).
 
 What a blob id names, and how long an upload lives, is described under
 [Blobs](#blobs).
@@ -2041,6 +2041,50 @@ missing from the authentication result altogether, the log says so
 (usually a misspelt `shard_attribute`), apart from an account that lives
 elsewhere.
 
+### Account ids
+
+By default the account id is the canonical account name: stable, unique
+within the server and the thing every log line names. Where account
+names are mail addresses this deviates from RFC 8620 1.2, which allows
+only `A-Z`, `a-z`, `0-9`, `-` and `_` in an id; a client that checks ids
+may refuse such an account. `jmap.account_id_attribute` names an
+attribute of the authentication result whose value becomes the account id
+instead (Nauthilus: an LDAP attribute such as `uid` that the search for
+the protocol `jmap` returns). It is off by default.
+
+The attribute has to hold exactly one value per account that is a valid
+id, unique (also without regard to case), never changes and is never given to
+another account later. Clients keep what they store under this id.
+
+- Only the id changes. Mailboxes, account names, `username`, the `name`
+  of the accounts, ACL identifiers, principal ids, logs, and the ids and
+  states of messages and mailboxes stay as they are. Principal ids are
+  still account names, so they may still contain an `@`.
+- The id is used everywhere a client sees an account id: the session, the
+  method calls and responses, the upload and download URLs, push, and
+  share notifications. The account name is no id any more. The public
+  account is `_public`.
+- The id of the user's own account comes with every login. An account
+  whose attribute is missing, ambiguous, no valid id or the same as
+  another account's is answered 503 before its store is opened, and the
+  log says why: serving it under another id would make clients take it
+  for a new account.
+- The id of an account that shares with the user comes from an identity
+  lookup, which is kept for 15 minutes, and longer while the backend does
+  not answer. An owner without a usable id is left out of the session.
+- `shardpost push` needs the same setting, and access to the
+  authentication backend, for the ids in its `StateChange` objects.
+
+**Switching it on or off gives every account a new id.** A client that
+does not recognise the account under its new id starts again with an empty
+one and loses what it stored for the old id, so check the clients first.
+Switch all front-ends and push workers at once: two front-ends with
+different settings behind one address show clients a different account with
+every request. Restart a server that remembers the ids of this one, such
+as SwitchPost's JMAP service, afterwards.
+
+### Setup notes
+
 **Provisioning.** Fetching the session resource gives the account its
 INBOX and the `server.autocreate` mailboxes it does not have and refreshes
 its quota from the authentication result, as an IMAP login does — an
@@ -2073,6 +2117,7 @@ jmap:
   public_base_url: https://mail.example.org   # the Director's public URL
   shard_attribute: mailShard
   shard: shardpost
+  account_id_attribute: ''       # empty = the account name; see Account ids
   max_size_upload: 52428800
   upload_ttl_seconds: 86400      # how long an upload is kept; 3600..2592000
   max_size_request: 10485760

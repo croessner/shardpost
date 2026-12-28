@@ -51,6 +51,10 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 		return nil
 	}
 
+	if err := checkAccountIDs(settings); err != nil {
+		return err
+	}
+
 	cert, key := settings.JMAP.Certificate(settings.TLS)
 
 	if cert != "" {
@@ -83,9 +87,10 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 		Submission:    submission,
 		Quota:         jmapQuota(settings.Quota),
 		// Delivery sends the vacation reply, through its own relay.
-		VacationResponse: settings.SMTP.Addr != "",
-		Autocreate:       autocreate(settings.Server.Autocreate),
-		Shard:            jmap.ShardGate{Attribute: strings.TrimSpace(settings.JMAP.ShardAttribute), Value: strings.TrimSpace(settings.JMAP.Shard)},
+		VacationResponse:   settings.SMTP.Addr != "",
+		Autocreate:         autocreate(settings.Server.Autocreate),
+		Shard:              jmap.ShardGate{Attribute: strings.TrimSpace(settings.JMAP.ShardAttribute), Value: strings.TrimSpace(settings.JMAP.Shard)},
+		AccountIDAttribute: strings.TrimSpace(settings.JMAP.AccountIDAttribute),
 		// The scripts ManageSieve manages, compiled as ManageSieve does.
 		Sieve: &jmap.SieveOptions{Config: srv.sieveConfig, GlobalScripts: settings.Sieve.GlobalDir},
 		// The accounts other namespaces share, switched like the IMAP
@@ -102,6 +107,16 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 
 	srv.jmap = front.HTTPServer(settings.JMAP.Addr)
 	srv.jmapFront = front
+
+	return nil
+}
+
+// checkAccountIDs refuses an account id attribute no backend delivers:
+// every login would fail.
+func checkAccountIDs(settings *config.Config) error {
+	if strings.TrimSpace(settings.JMAP.AccountIDAttribute) != "" && !strings.EqualFold(settings.Server.AuthBackend, "nauthilus") {
+		return fmt.Errorf("jmap.account_id_attribute needs server.auth_backend nauthilus: another backend delivers no attributes")
+	}
 
 	return nil
 }
@@ -219,10 +234,15 @@ func loadVAPID(c config.JMAPPush) (*webpush.VAPID, error) {
 }
 
 // pushAuth is the authenticator of the push worker: none without
-// jmap.push.check_accounts. Its lookups are cached like the servers' and
-// flushed with them; stop ends following the flush log.
+// jmap.push.check_accounts and jmap.account_id_attribute. Its lookups are
+// cached like the servers' and flushed with them; stop ends following the
+// flush log.
 func pushAuth(ctx context.Context, log *slog.Logger, settings *config.Config, kv *cephstore.AdminKV) (auth.Authenticator, func(), error) {
-	if !settings.JMAP.Push.CheckAccounts {
+	if err := checkAccountIDs(settings); err != nil {
+		return nil, nil, err
+	}
+
+	if !settings.JMAP.Push.CheckAccounts && strings.TrimSpace(settings.JMAP.AccountIDAttribute) == "" {
 		return nil, func() {}, nil
 	}
 
@@ -284,7 +304,11 @@ func runPush(ctx context.Context, log *slog.Logger, settings *config.Config, sto
 	defer func() { _ = health.Close() }()
 
 	o := pushWorkerOptions(settings, store)
-	o.KV, o.Sender, o.Auth, o.Log, o.VAPIDPublicKey, o.Status = kv, pushSender(c, vapid), authn, log.With("component", "push"), vapid.PublicKey(), status
+	o.KV, o.Sender, o.Directory, o.Log, o.VAPIDPublicKey, o.Status = kv, pushSender(c, vapid), authn, log.With("component", "push"), vapid.PublicKey(), status
+
+	if c.CheckAccounts {
+		o.Auth = authn
+	}
 
 	return jmap.RunPushWorker(ctx, o)
 }
@@ -304,9 +328,10 @@ func pushWorkerOptions(settings *config.Config, store *cephstore.Store) jmap.Wor
 		Scan:     sec(c.ScanSeconds),
 		Poll:     sec(c.PollSeconds),
 		// The shared accounts, built as the front-ends build them.
-		Sharing:          jmapSharing(settings),
-		MaxSharedWatches: int(c.MaxSharedWatches),
-		MaxWatches:       int(c.WorkerMaxWatches),
+		Sharing:            jmapSharing(settings),
+		AccountIDAttribute: strings.TrimSpace(settings.JMAP.AccountIDAttribute),
+		MaxSharedWatches:   int(c.MaxSharedWatches),
+		MaxWatches:         int(c.WorkerMaxWatches),
 		// The partitions.
 		LeaseTTL:           sec(c.LeaseSeconds),
 		Take:               sec(c.TakeSeconds),

@@ -154,6 +154,10 @@ type Options struct {
 	// Shard, when set, restricts the front-end to the accounts the
 	// authentication backend assigns to this shard.
 	Shard ShardGate
+	// AccountIDAttribute names the attribute of the authentication result
+	// that carries the account id clients see (accountIDs); empty takes
+	// the account name.
+	AccountIDAttribute string
 	// Autocreate are the mailboxes an account gets besides its INBOX
 	// (server.autocreate), created when a client fetches the session.
 	Autocreate []provision.Folder
@@ -212,13 +216,7 @@ func (g ShardGate) serves(res *auth.Result) (bool, []string) {
 		return true, nil
 	}
 
-	var values []string
-
-	for name, vals := range res.Attributes {
-		if strings.EqualFold(name, g.Attribute) {
-			values = append(values, vals...)
-		}
-	}
+	values := attributeValues(res, g.Attribute)
 
 	for _, v := range values {
 		if strings.EqualFold(strings.TrimSpace(v), g.Value) {
@@ -305,6 +303,8 @@ type Server struct {
 	// end on it, since http.Server.Shutdown waits for them otherwise.
 	closing   chan struct{}
 	closeOnce sync.Once
+	// ids are the account ids clients see (nil: the account names).
+	ids *accountIDs
 	// noShardAttr logs a shard gate without its attribute once.
 	noShardAttr sync.Once
 	// misses bounds the principal lookups that find nothing, per account.
@@ -357,7 +357,7 @@ func New(o Options) *Server {
 		o.Load.RetryAfter = DefaultLoad.RetryAfter
 	}
 
-	s := &Server{o: o, mux: http.NewServeMux(),
+	s := &Server{o: o, mux: http.NewServeMux(), ids: newAccountIDs(o.AccountIDAttribute, o.Auth, o.Log),
 		inAPI:    newLimiter("requests", o.Limits.MaxConcurrentRequests),
 		inUpload: newLimiter("uploads", o.Limits.MaxConcurrentUpload),
 		inDown:   newLimiter("downloads", o.Limits.MaxConcurrentDownloads),

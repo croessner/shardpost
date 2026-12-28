@@ -185,7 +185,15 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 		return nil, err
 	}
 
-	sess := &session{account: account, user: u, own: u, srv: w.srv, views: &views{store: w.o.Store},
+	ctx, cancel := context.WithTimeout(context.Background(), accountIDLookupTimeout)
+	defer cancel()
+
+	id, err := w.srv.ids.of(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+
+	sess := &session{account: account, id: id, user: u, own: u, srv: w.srv, views: &views{store: w.o.Store},
 		log: w.o.Log.With("account", account)}
 
 	f := &follow{last: seen.Seq, digest: seen.Digest, views: sess.views, epoch: seen.Epoch, dirty: raised,
@@ -202,7 +210,7 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 		f.missed = diffStates(seen.Shared, f.shared.all())
 	}
 
-	f.rebuildPending(u, account, svc.subsOf(account), seen.Shared)
+	f.rebuildPending(u, svc.subsOf(account), seen.Shared)
 
 	return f, nil
 }
@@ -212,7 +220,7 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 // happened before its verification nobody owes it), one behind gets the
 // types the log changed since, filtered by what it wants; a backlog
 // that is filtered away whole advances the acknowledgement instead.
-func (f *follow) rebuildPending(u model.User, account string, subs []*pushRecord, shared map[string]map[string]string) {
+func (f *follow) rebuildPending(u model.User, subs []*pushRecord, shared map[string]map[string]string) {
 	f.pending = map[string]map[string]map[string]string{}
 
 	for _, rec := range subs {
@@ -228,7 +236,7 @@ func (f *follow) rebuildPending(u model.User, account string, subs []*pushRecord
 			continue
 		}
 
-		changed := pushTypesFrom(u, account, a.Seq, f.last, a.Digest != f.digest, shared)
+		changed := pushTypesFrom(u, f.shared.sess.personalID(), a.Seq, f.last, a.Digest != f.digest, shared)
 
 		sc := filterChange(changed, rec.wants())
 		if sc == nil {
@@ -338,7 +346,7 @@ func (w *worker) saveState(u model.User, account string, f *follow, svc *partiti
 	f.dirty = false
 
 	if adopted != nil {
-		f.adopt(u, account, subs, adopted)
+		f.adopt(u, subs, adopted)
 	}
 
 	f.reportPending(w, f.countBehind(subs))
@@ -346,7 +354,7 @@ func (w *worker) saveState(u model.User, account string, f *follow, svc *partiti
 
 // adopt takes a stored record of a higher epoch over: its state and
 // acknowledgements whole, and the backlog built from them.
-func (f *follow) adopt(u model.User, account string, subs []*pushRecord, seen *pushSeen) {
+func (f *follow) adopt(u model.User, subs []*pushRecord, seen *pushSeen) {
 	f.last, f.digest, f.epoch = seen.Seq, seen.Digest, seen.Epoch
 	f.ack = map[string]pushAck{}
 
@@ -354,7 +362,7 @@ func (f *follow) adopt(u model.User, account string, subs []*pushRecord, seen *p
 		f.ack[id] = a
 	}
 
-	f.rebuildPending(u, account, subs, seen.Shared)
+	f.rebuildPending(u, subs, seen.Shared)
 }
 
 // countBehind counts the subscriptions with a backlog.
@@ -486,7 +494,7 @@ func (w *worker) collect(u model.User, account string, f *follow, full bool) (ma
 	}
 
 	changed := map[string]map[string]string{}
-	own := accountID(account)
+	own := f.shared.sess.personalID()
 
 	for {
 		types, next, err := changedTypes(u, f.last, nil)

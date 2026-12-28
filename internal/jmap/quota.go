@@ -270,7 +270,7 @@ func quotaGet(_ context.Context, sess *session, args json.RawMessage) (any, *met
 		return nil, merr
 	}
 
-	out := &getResponse{AccountID: accountID(sess.account), State: quotaState(list), List: []map[string]any{}, NotFound: []string{}}
+	out := &getResponse{AccountID: sess.personalID(), State: quotaState(list), List: []map[string]any{}, NotFound: []string{}}
 
 	byID := map[string]*quotaObject{}
 
@@ -330,7 +330,7 @@ func quotaChanges(_ context.Context, sess *session, args json.RawMessage) (any, 
 		now[q.ID] = q
 	}
 
-	out := &changesResponse{AccountID: accountID(sess.account), OldState: req.SinceState,
+	out := &changesResponse{AccountID: sess.personalID(), OldState: req.SinceState,
 		Created: []string{}, Updated: []string{}, Destroyed: []string{}}
 
 	step, usedOnly := quotaDelta(out, old, now, limit)
@@ -478,7 +478,7 @@ func quotaQuery(_ context.Context, sess *session, args json.RawMessage) (any, *m
 		ids = append(ids, q.ID)
 	}
 
-	return page(accountID(sess.account), quotaState(list), ids, &req.paging)
+	return page(sess.personalID(), quotaState(list), ids, &req.paging)
 }
 
 // readQuotaFilter decodes and checks a Quota/query filter; null is none.
