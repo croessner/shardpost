@@ -453,7 +453,7 @@ func (w *worker) pushChanges(ctx context.Context, u model.User, account string, 
 	svc *partitionService, woke time.Time,
 ) roundResult {
 	subs := svc.subsOf(account)
-	before, open := f.last, f.leftOver()
+	before, open := f.last, f.named && f.unsettled != nil || f.leftOver()
 
 	changed, rollback := w.collect(u, account, f, full)
 	if rollback {
@@ -482,8 +482,8 @@ func (w *worker) pushChanges(ctx context.Context, u model.User, account string, 
 		}
 	}
 
-	// Settling takes what is left over out of the record; the digest does
-	// not show that.
+	// Settling takes what is left over out of the record, and marks one that
+	// may have held names; the digest shows neither.
 	res.moved = f.last != before || digest != f.digest || open && f.unsettled == nil
 	f.digest = digest
 

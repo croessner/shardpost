@@ -903,7 +903,8 @@ func TestAccountIDMoved(t *testing.T) {
 }
 
 // TestAccountIDSettledOnce: a watcher that finds an account gone reports
-// it and asks for one save; one that finds nothing new asks for none.
+// it and asks for one save, and so does one whose record does not say that
+// it holds ids; one that finds nothing new asks for none.
 func TestAccountIDSettledOnce(t *testing.T) {
 	f := newSharing(t, withIDs(newUIDDirectory()))
 	w := &worker{srv: f.s, o: WorkerOptions{Store: f.store, Log: f.s.o.Log}}
@@ -919,15 +920,15 @@ func TestAccountIDSettledOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, left := range map[string]bool{"account gone": true, "nothing new": false} {
-		fo := &follow{shared: sp, last: last, digest: sp.digest(), unsettled: sp.all(), views: sess.views}
-		if left {
+	for name, save := range map[string]bool{"account gone": true, "unmarked": true, "nothing new": false} {
+		fo := &follow{shared: sp, named: name == "unmarked", last: last, digest: sp.digest(), unsettled: sp.all(), views: sess.views}
+		if name == "account gone" {
 			fo.unsettled["left"] = map[string]string{typeEmail: "1"}
 		}
 
 		svc := &partitionService{}
 
-		if res := w.pushChanges(t.Context(), f.test, "test", fo, true, svc, time.Now()); res.moved != left {
+		if res := w.pushChanges(t.Context(), f.test, "test", fo, true, svc, time.Now()); res.moved != save {
 			t.Errorf("%s: moved %v", name, res.moved)
 		}
 
