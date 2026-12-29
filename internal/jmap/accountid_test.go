@@ -152,7 +152,7 @@ func checkOwner(t *testing.T, a Account) {
 
 	var owner struct{ AccountIDForPrincipal, PrincipalID string }
 	if err := json.Unmarshal(a.AccountCapabilities[CapPrincipalsOwner], &owner); err != nil ||
-		owner.AccountIDForPrincipal != uidTest || owner.PrincipalID != "alice" {
+		owner.AccountIDForPrincipal != uidTest || owner.PrincipalID != uidAlice {
 		t.Errorf("owner %+v, %v", owner, err)
 	}
 }
@@ -225,7 +225,7 @@ func TestAccountIDOnly(t *testing.T) {
 	}
 
 	res := callWith(t, f.s, CapPrincipals, "Principal/query", `{"accountId":"`+uidTest+`","filter":{"accountIds":["`+uidAlice+`"]}}`)
-	if ids, _ := res["ids"].([]any); len(ids) != 1 || ids[0] != "alice" {
+	if ids, _ := res["ids"].([]any); len(ids) != 1 || ids[0] != uidAlice {
 		t.Errorf("principals with alice's account: %v", res["ids"])
 	}
 }

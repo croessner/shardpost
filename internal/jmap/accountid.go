@@ -34,6 +34,10 @@ const (
 	// may have it.
 	publicAccountID = "_public"
 
+	// goneAccountID begins the id of an account that has none, where
+	// something still names it.
+	goneAccountID = "_gone-"
+
 	// accountIDTTL is how long a looked-up id is used without asking
 	// again, accountIDRetry how long a lookup that gave none, or one that
 	// failed for an account whose id is known, is not repeated, and
@@ -133,7 +137,7 @@ func (d *accountIDs) read(res *auth.Result) (string, error) {
 		return "", fmt.Errorf("%w: account %q has %d values of %s", errNoAccountID, res.Account, len(values), attribute)
 	}
 
-	if !validID(values[0]) || values[0] == publicAccountID {
+	if !validID(values[0]) || values[0] == publicAccountID || strings.HasPrefix(values[0], goneAccountID) {
 		return "", fmt.Errorf("%w: %s of account %q is no JMAP Id", errNoAccountID, attribute, res.Account)
 	}
 
@@ -421,14 +425,14 @@ func (s *Server) findOwner(sess *session, id string) (string, error) {
 	return "", failed
 }
 
-// noticeAccountID is the account id a share notification names. The
-// owner may be gone since; the id is then one that names no account.
+// noticeAccountID is the account id a share notification or an ACL names.
+// The account may be gone since; the id is then one that names no account.
 func (s *session) noticeAccountID(owner string) (string, error) {
 	id, err := s.idOf(owner)
 	if noSuchID(err) {
 		sum := sha256.Sum256([]byte(owner))
 
-		return "_gone-" + hex.EncodeToString(sum[:16]), nil
+		return goneAccountID + hex.EncodeToString(sum[:16]), nil
 	}
 
 	return id, err

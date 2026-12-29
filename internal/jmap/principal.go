@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,11 +20,12 @@ import (
 )
 
 // Principals (RFC 9670 2). A principal is an account of this server, an
-// individual; its id is the canonical account name, the same string that
-// is its account id (unless ids come from an attribute, see accountIDs),
-// the ACL identifier of RFC 4314 and, where it is an address, its email.
-// So a principal id says nothing a
-// caller that holds it does not already know.
+// individual; its id is the id of that account (see accountIDs): the
+// canonical account name, or the unique user id with UniqueAccountID. Its
+// name is the account name, which is the ACL identifier of RFC 4314 and,
+// where it is an address, its email. ACLs are kept by name, so the ids are
+// translated here; an ACL identifier that belongs to no account (any more)
+// has an id that names none, so that a client can still take it out.
 //
 // There is no directory listing behind this, deliberately. The
 // authentication backend resolves one address at a time (Lookup), and
@@ -34,7 +37,7 @@ import (
 //   - the identifiers in the ACLs of its own mailboxes;
 //   - an account named exactly, by an email condition of Principal/query
 //     or an id of Principal/get or shareWith, that the backend resolves
-//     to that very account on this shard. An alias, an unknown address
+//     to the very account with that address or id on this shard. An alias, an unknown address
 //     and an account of another shard are all no result, after the same
 //     lookup. Such lookups are bounded per request.
 //
@@ -111,33 +114,41 @@ var principalProperties = map[string]bool{
 	propTimeZone: true, propCapabilities: true, propAccounts: true,
 }
 
-// isPrincipalID reports whether an id can name a principal: an ACL
-// identifier of an account — not "anyone", not a negative or reserved
-// one — within the length of a JMAP id and without spaces or control
-// characters.
-func isPrincipalID(id string) bool {
+// isPrincipalName reports whether an ACL identifier can be a principal:
+// that of an account — not "anyone", not a negative or reserved one —
+// within the length of a JMAP id and without spaces or control characters.
+func isPrincipalName(id string) bool {
 	return id != "" && len(id) <= maxPrincipalID && sharenotice.Notifies(id) &&
 		strings.IndexFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
 }
 
 // emailOf is the email of a principal: its account name where that is an
 // address, null otherwise.
-func emailOf(id string) any {
-	if strings.Contains(id, "@") {
-		return id
+func emailOf(name string) any {
+	if strings.Contains(name, "@") {
+		return name
 	}
 
 	return nil
 }
+
+// principal is a principal by its id and its account name, the ACL
+// identifier.
+type principal struct{ id, name string }
 
 // principalCache is what one API request learned about principals: the
 // lookups it made, the principals the user sees, and the shared accounts
 // opened for Principal.accounts.
 type principalCache struct {
 	lookups int
-	found   map[string]bool
-	base    *visibleSet
-	opened  map[string]*account
+	// found are the answers to lookups by what was asked for, an address
+	// or an id; nil is none.
+	found map[string]*principal
+	base  *visibleSet
+	// ids are the principal ids of names, opened the shared accounts by
+	// the name of the owner.
+	ids    map[string]string
+	opened map[string]*account
 }
 
 // pcache is the request's principal cache.
@@ -147,7 +158,8 @@ func (s *session) pcache() *principalCache {
 	}
 
 	if s.principals.found == nil {
-		s.principals.found = map[string]bool{}
+		s.principals.found = map[string]*principal{}
+		s.principals.ids = map[string]string{}
 		s.principals.opened = map[string]*account{}
 	}
 
@@ -163,12 +175,34 @@ func (s *session) ownView() model.User {
 	return s.user
 }
 
-// visibleSet is the principals a user sees without a lookup, in id order
-// with the user first.
+// principalID is the principal id of an account name. An identifier that is
+// no account here any more, or one without a usable id, has an id of its
+// own that names no account.
+func (s *session) principalID(name string) (string, error) {
+	if name == s.account {
+		return s.personalID(), nil
+	}
+
+	c := s.pcache()
+	if id, ok := c.ids[name]; ok {
+		return id, nil
+	}
+
+	id, err := s.noticeAccountID(name)
+	if err == nil {
+		c.ids[name] = id
+	}
+
+	return id, err
+}
+
+// visibleSet is the principals a user sees without a lookup, in the order
+// of their names with the user first.
 type visibleSet struct {
-	ids  []string
-	has  map[string]bool
-	more bool
+	all    []principal
+	byID   map[string]*principal
+	byName map[string]*principal
+	more   bool
 }
 
 // visiblePrincipals reads the principals the user sees without a lookup,
@@ -195,7 +229,7 @@ func (s *Server) visiblePrincipals(sess *session) (*visibleSet, error) {
 
 	for i := range boxes {
 		for id := range boxes[i].ACL {
-			if id != sess.account && isPrincipalID(id) {
+			if id != sess.account && isPrincipalName(id) {
 				cand[id] = true
 			}
 		}
@@ -208,7 +242,7 @@ func (s *Server) visiblePrincipals(sess *session) (*visibleSet, error) {
 
 	sort.Strings(others)
 
-	vs := &visibleSet{has: map[string]bool{sess.account: true}}
+	vs := &visibleSet{}
 
 	if limit := s.o.Principals.MaxVisible - 1; len(others) > limit {
 		s.logOnce("principals:"+sess.account, "jmap: principals cut at jmap.max_principals",
@@ -217,15 +251,33 @@ func (s *Server) visiblePrincipals(sess *session) (*visibleSet, error) {
 		others, vs.more = others[:max(limit, 0)], true
 	}
 
-	vs.ids = append([]string{sess.account}, others...)
-
-	for _, id := range others {
-		vs.has[id] = true
+	if err := vs.fill(sess, append([]string{sess.account}, others...)); err != nil {
+		return nil, err
 	}
 
 	c.base = vs
 
 	return vs, nil
+}
+
+// fill adds the principals with these names. Without the id of one of them
+// the set would be another one, so that is an error.
+func (vs *visibleSet) fill(sess *session, names []string) error {
+	vs.all = make([]principal, len(names))
+	vs.byID, vs.byName = map[string]*principal{}, map[string]*principal{}
+
+	for i, name := range names {
+		id, err := sess.principalID(name)
+		if err != nil {
+			return err
+		}
+
+		p := &vs.all[i]
+		*p = principal{id: id, name: name}
+		vs.byID[id], vs.byName[name] = p, p
+	}
+
+	return nil
 }
 
 // sharingOwners adds the owners who share mailboxes with the user — the
@@ -244,7 +296,7 @@ func (s *Server) sharingOwners(own model.User, login string, into map[string]boo
 
 		owner = next
 
-		if owner == login || !isPrincipalID(owner) {
+		if owner == login || !isPrincipalName(owner) {
 			continue
 		}
 
@@ -262,21 +314,23 @@ func (s *Server) sharingOwners(own model.User, login string, into map[string]boo
 }
 
 // withFound is the visible set and the principals this request found by
-// a lookup, in id order with the user first.
-func (c *principalCache) withFound(vs *visibleSet) []string {
-	out := append([]string(nil), vs.ids...)
+// a lookup, in the order of their names with the user first.
+func (c *principalCache) withFound(vs *visibleSet) []principal {
+	extra := map[string]*principal{}
 
-	var extra []string
-
-	for id, ok := range c.found {
-		if ok && !vs.has[id] {
-			extra = append(extra, id)
+	for _, p := range c.found {
+		if p != nil && vs.byName[p.name] == nil {
+			extra[p.name] = p
 		}
 	}
 
-	sort.Strings(extra)
+	out := slices.Clone(vs.all)
 
-	return append(out, extra...)
+	for _, name := range slices.Sorted(maps.Keys(extra)) {
+		out = append(out, *extra[name])
+	}
+
+	return out
 }
 
 // principalState is the state of the principals: a hash of the visible
@@ -286,8 +340,8 @@ func (c *principalCache) withFound(vs *visibleSet) []string {
 func (s *Server) principalState(sess *session, vs *visibleSet) string {
 	h := sha256.New()
 
-	for _, id := range vs.ids {
-		_, _ = h.Write([]byte(id + "\n"))
+	for i := range vs.all {
+		_, _ = h.Write([]byte(vs.all[i].id + " " + vs.all[i].name + "\n"))
 	}
 
 	_, _ = h.Write([]byte(strconv.FormatBool(vs.more) + "\n" + s.sharingFingerprint(sess)))
@@ -305,34 +359,40 @@ var errLookupBudget = errors.New("the request made more principal lookups than j
 // lately (see missBudget).
 var errMissBudget = errors.New("too many lookups of addresses that are no principal here; try again later")
 
-// lookupPrincipal resolves an id the user does not see in the
-// authentication backend: it is a principal when the backend knows the
-// address as that very account and the account lives on this shard. An
-// alias, an unknown address and an account of another shard all make
-// the same lookup and are no result. The answer is kept for the request.
+// lookupPrincipal resolves an address, or with byID an id, that the user
+// does not see in the authentication backend: it is a principal when the
+// backend knows the account with that very address or id and the account
+// lives on this shard. An alias, an unknown address and an account of
+// another shard all make the same lookup and are no result (nil). The
+// answer is kept for the request.
+//
+// Where ids are not the names, the backend is asked for the account last
+// seen with an id, or else for the id itself: whether it finds an account
+// by that is a matter of its configuration.
 //
 // A lookup is bounded per request (jmap.max_principal_lookups) and its
 // misses per account across requests (missBudget); it goes to the
 // backend with the client's address, so that Nauthilus can account for
 // it, and it is logged.
-func (s *Server) lookupPrincipal(ctx context.Context, sess *session, id string) (bool, error) {
+func (s *Server) lookupPrincipal(ctx context.Context, sess *session, key string, byID bool) (*principal, error) {
 	c := sess.pcache()
-	if found, ok := c.found[id]; ok {
-		return found, nil
+	if p, ok := c.found[key]; ok {
+		return p, nil
 	}
 
-	if !isPrincipalID(id) || id != strings.ToLower(id) || !strings.Contains(id, "@") {
-		return false, nil
+	ask, isName, ok := s.askFor(key, byID)
+	if !ok {
+		return nil, nil
 	}
 
 	if c.lookups >= s.o.Principals.MaxLookups {
-		return false, errLookupBudget
+		return nil, errLookupBudget
 	}
 
 	if !s.misses.allow(sess.account) {
-		s.logLookup(sess, id, "refused: miss budget")
+		s.logLookup(sess, key, "refused: miss budget")
 
-		return false, errMissBudget
+		return nil, errMissBudget
 	}
 
 	c.lookups++
@@ -340,24 +400,44 @@ func (s *Server) lookupPrincipal(ctx context.Context, sess *session, id string) 
 	ctx, cancel := context.WithTimeout(ctx, principalLookupTimeout)
 	defer cancel()
 
-	res, err := s.o.Auth.Lookup(ctx, id, "jmap", sess.clientAddr())
+	res, err := s.o.Auth.Lookup(ctx, ask, "jmap", sess.clientAddr())
 
-	result := s.lookupResult(id, res, err)
+	p, result, err := s.lookupResult(ctx, ask, isName, res, err)
+	if p != nil && byID && p.id != key {
+		p, result = nil, lookupUnknown
+	}
+
+	s.logLookup(sess, key, result)
+
 	if result == lookupFailed {
-		s.logLookup(sess, id, result)
-
-		return false, err
+		return nil, err
 	}
 
-	found := result == lookupFound
-	if !found {
+	if p == nil {
 		s.misses.miss(sess.account)
+
+		if ask != key {
+			s.ids.forget(ask) // the id is somebody else's by now, or nobody's
+		}
 	}
 
-	s.logLookup(sess, id, result)
-	c.found[id] = found
+	c.found[key] = p
 
-	return found, nil
+	return p, nil
+}
+
+// askFor is what the backend is asked for to find an address or an id, and
+// whether that is an account name; not ok is what can name no principal.
+func (s *Server) askFor(key string, byID bool) (ask string, isName, ok bool) {
+	if !byID || s.ids == nil {
+		return key, true, isPrincipalName(key) && key == strings.ToLower(key) && strings.Contains(key, "@")
+	}
+
+	if name, known := s.ids.holder(key); known {
+		return name, true, true
+	}
+
+	return key, false, validID(key) && key != publicAccountID && !strings.HasPrefix(key, goneAccountID)
 }
 
 // The results of a principal lookup, as they are logged.
@@ -366,25 +446,46 @@ const (
 	lookupUnknown = "unknown"
 	lookupAlias   = "alias"
 	lookupForeign = "other shard"
+	lookupNoID    = "no usable id"
 	lookupFailed  = "failed"
 )
 
-// lookupResult classifies the backend's answer to a lookup of id.
-func (s *Server) lookupResult(id string, res *auth.Result, err error) string {
+// lookupResult classifies the backend's answer to a lookup; isName says that
+// an account name was asked for. The error is that of a failed one.
+func (s *Server) lookupResult(ctx context.Context, ask string, isName bool, res *auth.Result, err error) (*principal, string, error) {
 	switch {
 	case errors.Is(err, auth.ErrInvalid):
-		return lookupUnknown
+		return nil, lookupUnknown, nil
 	case err != nil:
-		return lookupFailed
-	case strings.ToLower(strings.TrimSpace(res.Account)) != id:
-		return lookupAlias
+		return nil, lookupFailed, err
+	}
+
+	p := &principal{name: strings.ToLower(strings.TrimSpace(res.Account))}
+
+	if isName && p.name != ask || !isPrincipalName(p.name) {
+		return nil, lookupAlias, nil
 	}
 
 	if here, _ := s.o.Shard.serves(res); !here {
-		return lookupForeign
+		return nil, lookupForeign, nil
 	}
 
-	return lookupFound
+	if s.ids == nil {
+		p.id = p.name
+
+		return p, lookupFound, nil
+	}
+
+	p.id, err = s.ids.fromResult(ctx, res)
+
+	switch {
+	case noSuchID(err):
+		return nil, lookupNoID, nil
+	case err != nil:
+		return nil, lookupFailed, err
+	}
+
+	return p, lookupFound, nil
 }
 
 // logLookup logs one principal lookup: at Info with a hash of the
@@ -399,19 +500,26 @@ func (s *Server) logLookup(sess *session, address, result string) {
 	sess.log.Debug("jmap: principal lookup address", "address_sha256", hash, "address", address)
 }
 
-// knownPrincipal reports whether an id names a principal the user may
-// see, looking it up when it is not in the visible set.
-func (s *Server) knownPrincipal(ctx context.Context, sess *session, id string) (bool, error) {
+// principalByID is the principal with an id if the user may see it, looking
+// it up when it is not in the visible set; nil is none.
+func (s *Server) principalByID(ctx context.Context, sess *session, id string) (*principal, error) {
 	vs, err := s.visiblePrincipals(sess)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 
-	if vs.has[id] {
-		return true, nil
+	if p := vs.byID[id]; p != nil {
+		return p, nil
 	}
 
-	return s.lookupPrincipal(ctx, sess, id)
+	// One that an address of the same request found.
+	for _, p := range sess.pcache().found {
+		if p != nil && p.id == id {
+			return p, nil
+		}
+	}
+
+	return s.lookupPrincipal(ctx, sess, id, true)
 }
 
 // lookupError is the method error of a failed lookup.
@@ -430,11 +538,21 @@ func lookupError(sess *session, err error) *methodError {
 	return &methodError{Type: errServerUnavailable, Description: descDirectoryDown}
 }
 
+// principalsError is the method error when the principals a user sees
+// cannot be told: an id that is not readable now can be later.
+func principalsError(sess *session, err error) *methodError {
+	if errors.Is(err, errIDUnread) {
+		return lookupError(sess, err)
+	}
+
+	return &methodError{Type: errServerFail, Description: err.Error()}
+}
+
 // principalAccounts is Principal.accounts: the accounts of the principal
-// the user can reach — its own personal account, or the shared account
-// of an owner who shares with it — or nil.
-func (s *Server) principalAccounts(sess *session, id string) (map[string]Account, error) {
-	if id == sess.account {
+// with a name that the user can reach — its own personal account, or the
+// shared account of an owner who shares with it — or nil.
+func (s *Server) principalAccounts(sess *session, name string) (map[string]Account, error) {
+	if name == sess.account {
 		return map[string]Account{sess.personalID(): s.account(sess)}, nil
 	}
 
@@ -444,14 +562,14 @@ func (s *Server) principalAccounts(sess *session, id string) (map[string]Account
 
 	c := sess.pcache()
 
-	a, seen := c.opened[id]
+	a, seen := c.opened[name]
 	if !seen {
 		var err error
-		if a, err = s.openShared(sess, id); err != nil {
+		if a, err = s.openShared(sess, name); err != nil {
 			return nil, err
 		}
 
-		c.opened[id] = a
+		c.opened[name] = a
 	}
 
 	if a == nil {
@@ -464,8 +582,8 @@ func (s *Server) principalAccounts(sess *session, id string) (map[string]Account
 // principalObject renders a principal with the properties asked for. Its
 // name is its account name: display names are the directory's, and a
 // principal looks the same whoever asks and however it was found.
-func (s *Server) principalObject(sess *session, id string, props *[]string) (map[string]any, error) {
-	out := map[string]any{propID: id}
+func (s *Server) principalObject(sess *session, p *principal, props *[]string) (map[string]any, error) {
+	out := map[string]any{propID: p.id}
 
 	put := func(key string, value any) {
 		if selected(props, key) {
@@ -474,14 +592,14 @@ func (s *Server) principalObject(sess *session, id string, props *[]string) (map
 	}
 
 	put(propPrincipalType, principalIndividual)
-	put(propName, id)
+	put(propName, p.name)
 	put(propDescription, nil)
-	put(propEmail, emailOf(id))
+	put(propEmail, emailOf(p.name))
 	put(propTimeZone, nil)
 	put(propCapabilities, map[string]any{})
 
 	if selected(props, propAccounts) {
-		accounts, err := s.principalAccounts(sess, id)
+		accounts, err := s.principalAccounts(sess, p.name)
 		if err != nil {
 			return nil, err
 		}
@@ -513,10 +631,14 @@ func principalGet(ctx context.Context, sess *session, args json.RawMessage) (any
 
 	vs, err := s.visiblePrincipals(sess)
 	if err != nil {
-		return nil, &methodError{Type: errServerFail, Description: err.Error()}
+		return nil, principalsError(sess, err)
 	}
 
-	want := vs.ids
+	want := make([]string, len(vs.all))
+	for i := range vs.all {
+		want[i] = vs.all[i].id
+	}
+
 	if req.IDs != nil {
 		want = *req.IDs
 	}
@@ -536,17 +658,17 @@ func principalGet(ctx context.Context, sess *session, args json.RawMessage) (any
 
 		done[id] = true
 
-		known, err := s.knownPrincipal(ctx, sess, id)
+		p, err := s.principalByID(ctx, sess, id)
 		if err != nil {
 			return nil, lookupError(sess, err)
 		}
 
-		if !known {
+		if p == nil {
 			out.NotFound = append(out.NotFound, id)
 			continue
 		}
 
-		obj, err := s.principalObject(sess, id, req.Properties)
+		obj, err := s.principalObject(sess, p, req.Properties)
 		if err != nil {
 			return nil, &methodError{Type: errServerFail, Description: err.Error()}
 		}
@@ -575,7 +697,7 @@ func principalChanges(_ context.Context, sess *session, args json.RawMessage) (a
 
 	vs, err := s.visiblePrincipals(sess)
 	if err != nil {
-		return nil, &methodError{Type: errServerFail, Description: err.Error()}
+		return nil, principalsError(sess, err)
 	}
 
 	state := s.principalState(sess, vs)
@@ -600,7 +722,7 @@ func principalSet(_ context.Context, sess *session, args json.RawMessage) (any, 
 
 	vs, err := s.visiblePrincipals(sess)
 	if err != nil {
-		return nil, &methodError{Type: errServerFail, Description: err.Error()}
+		return nil, principalsError(sess, err)
 	}
 
 	state := s.principalState(sess, vs)
@@ -687,7 +809,7 @@ func (f *principalFilter) usesAccounts() bool {
 
 // principalView is what a filter condition reads of a principal.
 type principalView struct {
-	id       string
+	name     string
 	accounts map[string]Account
 }
 
@@ -700,14 +822,14 @@ func containsFold(s, sub string) bool {
 // hold. email, name and text are substring matches over what the user
 // sees (RFC 9670 2.4.1); description and timeZone are null here.
 func (f *principalFilter) condition(p *principalView) bool {
-	email, _ := emailOf(p.id).(string)
+	email, _ := emailOf(p.name).(string)
 
 	switch {
 	case f.Email != nil && (email == "" || !containsFold(email, *f.Email)):
 		return false
-	case f.Name != nil && !containsFold(p.id, *f.Name):
+	case f.Name != nil && !containsFold(p.name, *f.Name):
 		return false
-	case f.Text != nil && !containsFold(p.id, *f.Text):
+	case f.Text != nil && !containsFold(p.name, *f.Text):
 		return false
 	case f.Type != nil && *f.Type != principalIndividual:
 		return false
@@ -768,7 +890,7 @@ func principalQuery(ctx context.Context, sess *session, args json.RawMessage) (a
 
 	vs, err := s.visiblePrincipals(sess)
 	if err != nil {
-		return nil, &methodError{Type: errServerFail, Description: err.Error()}
+		return nil, principalsError(sess, err)
 	}
 
 	if filter != nil {
@@ -776,7 +898,11 @@ func principalQuery(ctx context.Context, sess *session, args json.RawMessage) (a
 		filter.emails(addrs)
 
 		for _, a := range sortedKeys(addrs) {
-			if _, err := s.knownPrincipal(ctx, sess, a); err != nil {
+			if vs.byName[a] != nil {
+				continue
+			}
+
+			if _, err := s.lookupPrincipal(ctx, sess, a, false); err != nil {
 				return nil, lookupError(sess, err)
 			}
 		}
@@ -789,23 +915,28 @@ func principalQuery(ctx context.Context, sess *session, args json.RawMessage) (a
 
 	sortPrincipals(matched, req.Sort)
 
-	return page(sess.accountID(), s.principalState(sess, vs), matched, &req.paging)
+	ids := make([]string, len(matched))
+	for i := range matched {
+		ids[i] = matched[i].id
+	}
+
+	return page(sess.accountID(), s.principalState(sess, vs), ids, &req.paging)
 }
 
 // matchPrincipals evaluates a filter over the candidates.
-func (s *Server) matchPrincipals(sess *session, cand []string, filter *principalFilter) ([]string, *methodError) {
+func (s *Server) matchPrincipals(sess *session, cand []principal, filter *principalFilter) ([]principal, *methodError) {
 	if filter == nil {
 		return cand, nil
 	}
 
 	accounts := filter.usesAccounts()
-	out := []string{}
+	out := []principal{}
 
-	for _, id := range cand {
-		p := &principalView{id: id}
+	for _, one := range cand {
+		p := &principalView{name: one.name}
 
 		if accounts {
-			a, err := s.principalAccounts(sess, id)
+			a, err := s.principalAccounts(sess, one.name)
 			if err != nil {
 				return nil, &methodError{Type: errServerFail, Description: err.Error()}
 			}
@@ -814,36 +945,36 @@ func (s *Server) matchPrincipals(sess *session, cand []string, filter *principal
 		}
 
 		if matchOpFilter(filter, func(c *principalFilter) bool { return c.condition(p) }, principalChild) {
-			out = append(out, id)
+			out = append(out, one)
 		}
 	}
 
 	return out, nil
 }
 
-// sortPrincipals applies the comparators, last key first, over the ids
-// in their order. Name and email are both the account name; a principal
+// sortPrincipals applies the comparators, last key first, over the
+// principals in their order. Name and email are both the account name; a principal
 // without an address sorts first by email.
-func sortPrincipals(ids []string, by []comparator) {
+func sortPrincipals(all []principal, by []comparator) {
 	for i := len(by) - 1; i >= 0; i-- {
 		c := by[i]
 
-		key := func(id string) string {
+		key := func(p principal) string {
 			if c.Property == propEmail {
-				e, _ := emailOf(id).(string)
+				e, _ := emailOf(p.name).(string)
 
 				return collate(c.Collation, e)
 			}
 
-			return collate(c.Collation, id)
+			return collate(c.Collation, p.name)
 		}
 
-		sort.SliceStable(ids, func(a, b int) bool {
+		sort.SliceStable(all, func(a, b int) bool {
 			if !c.ascending() {
-				return key(ids[b]) < key(ids[a])
+				return key(all[b]) < key(all[a])
 			}
 
-			return key(ids[a]) < key(ids[b])
+			return key(all[a]) < key(all[b])
 		})
 	}
 }

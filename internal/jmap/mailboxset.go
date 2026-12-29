@@ -302,7 +302,7 @@ func finishShare(sess *session, path string, edits []*shareEdit, created map[str
 
 	if err == nil {
 		if mb, err = sess.user.Lookup(path); err == nil {
-			created[propShareWith] = shareWithOf(sess.current(), mb)
+			showShare(sess, mb, created)
 
 			return nil
 		}
@@ -319,7 +319,7 @@ func finishShare(sess *session, path string, edits []*shareEdit, created map[str
 		sess.log.Error("jmap: a new mailbox whose shareWith failed could not be deleted", "mailbox", path, "err", derr)
 
 		if mb, lerr := sess.user.Lookup(path); lerr == nil {
-			created[propShareWith] = shareWithOf(sess.current(), mb)
+			showShare(sess, mb, created)
 
 			return nil
 		}
@@ -640,6 +640,20 @@ func updateMailbox(ctx context.Context, sess *session, t *tree, mb *model.Mailbo
 	return updateShare(sess, a, &now, patch.edits)
 }
 
+// showShare puts the shareWith of a mailbox that was just written into an
+// answer. The change stands, so an id that cannot be read now is only
+// logged; the client learns the rest from the next Mailbox/get.
+func showShare(sess *session, mb *model.Mailbox, into map[string]any) {
+	with, err := shareWithOf(sess, sess.current(), mb)
+	if err != nil {
+		sess.log.Warn("jmap: shareWith written but not shown", "mailbox", mb.Name, "err", err)
+
+		return
+	}
+
+	into[propShareWith] = with
+}
+
 // updateShare writes the shareWith of an update and answers with it as it
 // is now.
 func updateShare(sess *session, a *account, mb *model.Mailbox, edits []*shareEdit) (any, *setError) {
@@ -660,7 +674,10 @@ func updateShare(sess *session, a *account, mb *model.Mailbox, edits []*shareEdi
 		return nil, &setError{Type: setServerFail, Description: err.Error()}
 	}
 
-	return map[string]any{propShareWith: shareWithOf(a, after)}, nil
+	changed := map[string]any{}
+	showShare(sess, after, changed)
+
+	return changed, nil
 }
 
 // reloadAfterWrite reads a shared account's mailboxes again after a

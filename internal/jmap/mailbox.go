@@ -236,7 +236,8 @@ func countMessages(a *account, id string) (counts, error) {
 
 // mailboxObject renders one mailbox with the properties the client
 // asked for. id is always present, as RFC 8620 5.1 requires.
-func mailboxObject(a *account, t *tree, mb *model.Mailbox, props *[]string, share bool) (map[string]any, error) {
+func mailboxObject(sess *session, t *tree, mb *model.Mailbox, props *[]string, share bool) (map[string]any, error) {
+	a := sess.current()
 	name, parent := t.split(mb.Name)
 
 	out := map[string]any{propID: mb.ID}
@@ -257,7 +258,15 @@ func mailboxObject(a *account, t *tree, mb *model.Mailbox, props *[]string, shar
 		may := a.mayShare(mb.ID)
 		rights.MayShare = &may
 		put(propMyRights, rights)
-		put(propShareWith, shareWithOf(a, mb))
+
+		if selected(props, propShareWith) {
+			with, err := shareWithOf(sess, a, mb)
+			if err != nil {
+				return nil, err
+			}
+
+			out[propShareWith] = with
+		}
 	} else {
 		put(propMyRights, a.myRights(mb))
 	}
@@ -346,7 +355,7 @@ func mailboxGet(_ context.Context, sess *session, args json.RawMessage) (any, *m
 
 	list, err := mailboxList(sess, t, &req)
 	if err != nil {
-		return nil, &methodError{Type: errServerFail, Description: err.Error()}
+		return nil, principalsError(sess, err)
 	}
 
 	return &getResponse{
@@ -365,7 +374,7 @@ func mailboxList(sess *session, t *tree, req *getRequest) ([]map[string]any, err
 			continue
 		}
 
-		obj, err := mailboxObject(sess.current(), t, mb, req.Properties, sess.shareProps())
+		obj, err := mailboxObject(sess, t, mb, req.Properties, sess.shareProps())
 		if err != nil {
 			return nil, err
 		}

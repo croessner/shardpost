@@ -33,6 +33,10 @@ type directory struct {
 	alias   map[string]string // alias -> account
 	lookups int
 	client  string // the client address of the last lookup
+	// uid are the unique user ids, account -> id; byUID makes the
+	// directory find an account by its id as well, down fail.
+	uid         map[string]string
+	byUID, down bool
 }
 
 func newDirectory() *directory {
@@ -43,7 +47,12 @@ func newDirectory() *directory {
 }
 
 func (d *directory) result(account string) *auth.Result {
-	return &auth.Result{Account: account, Attributes: map[string][]string{"mailShard": {d.shard[account]}}}
+	res := &auth.Result{Account: account, Attributes: map[string][]string{"mailShard": {d.shard[account]}}}
+	if id, ok := d.uid[account]; ok {
+		res.Attributes["uid"], res.UniqueUserIDField = []string{id}, "uid"
+	}
+
+	return res
 }
 
 func (d *directory) Authenticate(_ context.Context, r auth.Request) (*auth.Result, error) {
@@ -60,6 +69,16 @@ func (d *directory) Lookup(_ context.Context, address, _ string, client net.Addr
 	d.client = ""
 	if client != nil {
 		d.client = client.String()
+	}
+
+	if d.down {
+		return nil, auth.ErrTemporary
+	}
+
+	for a, id := range d.uid {
+		if d.byUID && id == address {
+			return d.result(a), nil
+		}
 	}
 
 	if a, ok := d.alias[address]; ok {

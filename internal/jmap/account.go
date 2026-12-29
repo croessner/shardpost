@@ -1152,7 +1152,7 @@ func (s *Server) sharedAccountObject(a *account) Account {
 	// An owner's account is owned by a principal (RFC 9670 1.5.2); the
 	// public folders belong to nobody.
 	if !a.public {
-		out.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(a.loginID, a.owner))
+		out.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(a.loginID, a.id))
 	}
 
 	return out

@@ -228,8 +228,8 @@ func (s *Server) account(sess *session) Account {
 
 	// The principals live in the personal account, and the account is
 	// the user's own (RFC 9670 1.5).
-	a.AccountCapabilities[CapPrincipals] = mustRaw(map[string]any{"currentUserPrincipalId": name})
-	a.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(sess.personalID(), name))
+	a.AccountCapabilities[CapPrincipals] = mustRaw(map[string]any{"currentUserPrincipalId": sess.personalID()})
+	a.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(sess.personalID(), sess.personalID()))
 	a.AccountCapabilities[CapMailShare] = json.RawMessage(`{}`)
 
 	if s.o.Submission != nil {
@@ -249,7 +249,7 @@ func (s *Server) account(sess *session) Account {
 
 // ownerCapability is the value of principals:owner (RFC 9670 1.5.2):
 // the owner of an account as a principal, kept in the personal account
-// of the user who asks.
+// of the user who asks. The id of a principal is that of its account.
 func ownerCapability(id, owner string) map[string]string {
 	return map[string]string{"accountIdForPrincipal": id, propPrincipalID: owner}
 }

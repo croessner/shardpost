@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strings"
 	"time"
 
 	"shardpost/internal/model"
@@ -74,13 +75,21 @@ func noticeRights(rights, name string) any {
 	return r
 }
 
-// changedBy is the entity that made a change (RFC 9670 3).
-func changedBy(by string) map[string]any {
+// changedBy is the entity that made a change (RFC 9670 3). An account that
+// is gone since is no principal any more.
+func changedBy(sess *session, by string) (map[string]any, error) {
 	if by == "" {
-		return map[string]any{propName: adminName, propEmail: nil, propPrincipalID: nil}
+		return map[string]any{propName: adminName, propEmail: nil, propPrincipalID: nil}, nil
 	}
 
-	return map[string]any{propName: by, propEmail: emailOf(by), propPrincipalID: by}
+	out := map[string]any{propName: by, propEmail: emailOf(by), propPrincipalID: nil}
+
+	id, err := sess.principalID(by)
+	if err == nil && !strings.HasPrefix(id, goneAccountID) {
+		out[propPrincipalID] = id
+	}
+
+	return out, err
 }
 
 // noticeObject renders a notice with the properties asked for. The name
@@ -97,12 +106,20 @@ func noticeObject(sess *session, n *sharenotice.Notice, props *[]string) (map[st
 	}
 
 	put(propCreated, utcDate(time.Unix(n.Created, 0)))
-	put(propChangedBy, changedBy(n.By))
 	put(propObjectType, typeMailbox)
 	put(propObjectID, n.MailboxID)
 	put(propOldRights, noticeRights(n.Old, n.Name))
 	put(propNewRights, noticeRights(n.New, n.Name))
 	put(propName, n.Name)
+
+	if selected(props, propChangedBy) {
+		by, err := changedBy(sess, n.By)
+		if err != nil {
+			return nil, lookupError(sess, err)
+		}
+
+		out[propChangedBy] = by
+	}
 
 	if selected(props, propObjectAccountID) {
 		id, err := sess.noticeAccountID(n.Owner)

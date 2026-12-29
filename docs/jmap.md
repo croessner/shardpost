@@ -828,12 +828,12 @@ with `accountIdForPrincipal` (the personal account) and `principalId`
 owner. The public account belongs to nobody and has none.
 
 A principal is an account of this server, of type `individual`. Its id
-is the canonical account name — the same string that is its ACL
-identifier and, where it is an address, its `email`, and its account id
-unless [`jmap.account_id`](#account-ids) says otherwise — so a
-principal id tells a caller nothing it does not already know. `name` is
-the account name as well: display names are the directory's, and a
-principal looks the same however it was found. `description` and
+is the id of that account, whichever [`jmap.account_id`](#account-ids)
+chooses: the account name or the unique user id. `name` is the canonical
+account name, which is also its ACL identifier and, where it is an
+address, its `email`: display names are the directory's, and a
+principal looks the same however it was found. ACLs keep account names;
+JMAP translates. `description` and
 `timeZone` are null, `capabilities` is empty, and `accounts` holds the
 account the user can reach for it: its own personal account, or the
 shared account of an owner who shares with it; null for anybody else.
@@ -856,12 +856,28 @@ around that. The principals a user sees are:
   address, an alias and an account of another shard all give no result,
   after the same lookup.
 
+With `jmap.account_id: unique_user_id` a client finds a new person by the
+exact address with `Principal/query` and uses the id it gets. An id that
+is none of the above is looked up as the account this process last saw
+with it, and otherwise by the id itself, which finds something only where
+the backend resolves a user by that attribute too. With several
+front-ends, set the backend up for that, or let clients send the query
+and the `shareWith` that uses its id in one request.
+
+An identifier in an ACL that has no account any more, or one without a
+usable id, is shown with an id that begins with `_gone-` and names no
+account, so that a client can keep the entry or remove it; it is refused
+for a new entry. While the id of one of the principals cannot be read, the
+Principal calls and `shareWith` are `serverUnavailable` rather than
+incomplete: a client that wrote back a map without somebody would take
+their rights away.
+
 The other conditions of `Principal/query` — `name`, `text`, a part of
 an address in `email`, `accountIds`, `type`, `timeZone` — filter this
 set and look nothing up; `email` and `name` are substring matches
 without regard to ASCII case. A query sorts by `name` or `email`
 (both the account name); without a sort the user comes first, then the
-others by id.
+others by name.
 
 Bounds: `jmap.max_principal_lookups` (default 5) lookups per API
 request, whatever calls make them — the same address twice counts once;
@@ -885,13 +901,13 @@ with several front-ends grants the rate per front-end, and a restart
 refills them. Every lookup goes to Nauthilus with the client's address,
 so that its own rate limits and brute-force detection apply, and is
 logged at Info (`jmap: principal lookup`, with the account, the first
-16 hex digits of the SHA-256 of the address and the result: `found`,
-`unknown`, `alias`, `other shard`, `failed` or `refused: miss budget`);
-the address itself is logged only at Debug. The hash is unsalted: it
+16 hex digits of the SHA-256 of the address or id and the result: `found`,
+`unknown`, `alias`, `other shard`, `no usable id`, `failed` or
+`refused: miss budget`); the address itself is logged only at Debug. The hash is unsalted: it
 tells repeated lookups of one address apart from many and can be
 compared with an address one suspects, but it is not anonymous.
 `jmap.max_principals` (default 1000) bounds the principals seen without
-a lookup; the rest, in id order, is left out and logged once, and stays
+a lookup; the rest, in the order of the names, is left out and logged once, and stays
 reachable by an exact lookup. `Principal/get` without ids returns that
 set, and `requestTooLarge` when it is larger than `maxObjectsInGet`.
 
@@ -997,7 +1013,7 @@ in the owner's namespace at the time — after a revocation it is all the
 user has to recognise it by — and `oldRights` and `newRights` are
 `myRights` as a shared mailbox shows them, with `mayShare`, or null for
 no rights. `changedBy` is the account that made the change, with its
-principal id; a change through the admin API is `Administrator`, with no
+principal id, which is null when that account is gone; a change through the admin API is `Administrator`, with no
 address and no principal.
 
 They are kept in a server-managed METADATA entry of the account's own
@@ -2085,12 +2101,12 @@ id, unique (also without regard to case), never changes and is never given to
 another account later. Clients keep what they store under this id.
 
 - Only the id changes. Mailboxes, account names, `username`, the `name`
-  of the accounts, ACL identifiers, principal ids, logs, and the ids and
-  states of messages and mailboxes stay as they are. Principal ids are
-  still account names, so they may still contain an `@`.
+  of the accounts, ACL identifiers, logs, and the ids and states of
+  messages and mailboxes stay as they are. The id of a
+  [principal](#principals) is that of its account and changes with it.
 - The id is used everywhere a client sees an account id: the session, the
-  method calls and responses, the upload and download URLs, push, and
-  share notifications. The account name is no id any more. The public
+  method calls and responses, the upload and download URLs, push, share
+  notifications, and as the id of a principal in `shareWith`. The account name is no id any more. The public
   account is `_public`.
 - The id of the user's own account comes with every login. An account
   whose attribute is missing, ambiguous, no valid id or the same as

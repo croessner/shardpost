@@ -146,30 +146,40 @@ func (a *account) mayShare(mailboxID string) bool { return a.personal || a.may(m
 // than the owner, as rights objects, or null when there are none. The
 // ACL is only shown to a user who may change it, as IMAP GETACL needs a;
 // anyone else sees null. "anyone" and negative or reserved identifiers
-// are not principals and are left out — and left alone by a write.
-func shareWithOf(a *account, mb *model.Mailbox) any {
+// are not principals and are left out — and left alone by a write. It is an
+// error when the id of a principal cannot be read now: a client that wrote
+// a map without it back would take the principal's rights away.
+func shareWithOf(sess *session, a *account, mb *model.Mailbox) (any, error) {
 	if !a.mayShare(mb.ID) {
-		return nil
+		return nil, nil
 	}
 
 	out := map[string]map[string]bool{}
 
-	for id, rights := range mb.ACL {
-		if id != a.owner && isPrincipalID(id) {
-			out[id] = rightsMap(rights)
+	for name, rights := range mb.ACL {
+		if name == a.owner || !isPrincipalName(name) {
+			continue
 		}
+
+		id, err := sess.principalID(name)
+		if err != nil {
+			return nil, err
+		}
+
+		out[id] = rightsMap(rights)
 	}
 
 	if len(out) == 0 {
-		return nil
+		return nil, nil
 	}
 
-	return out
+	return out, nil
 }
 
 // shareEdit is one validated change of an ACL entry.
 type shareEdit struct {
-	id string
+	// id is the principal's, name the ACL identifier it stands for.
+	id, name string
 	// want are the JMAP properties to apply; nil removes the entry.
 	want map[string]bool
 	// explicit are the rights a patch of single rights named, nil for
@@ -376,7 +386,7 @@ func readRightsObject(key string, raw json.RawMessage, nullable bool) (map[strin
 }
 
 // shareCheck validates a share patch against the mailbox as the call
-// read it and returns the edits to make, in principal order. A principal
+// read it and returns the edits to make, in the order of the names. A principal
 // must be one the user may see or that exists here (see principal.go);
 // the owner's rights are implicit and it is never a key (RFC 9670 4).
 func (s *Server) shareCheck(ctx context.Context, sess *session, a *account, acl map[string]string,
@@ -384,18 +394,30 @@ func (s *Server) shareCheck(ctx context.Context, sess *session, a *account, acl 
 ) ([]*shareEdit, *setError) {
 	var out []*shareEdit
 
-	if p.replace {
-		for id := range acl {
-			if id != a.owner && isPrincipalID(id) && p.edits[id] == nil {
-				out = append(out, &shareEdit{id: id})
-			}
+	// The principals that have an entry, by id.
+	has := map[string]string{}
+
+	for name := range acl {
+		if name == a.owner || !isPrincipalName(name) {
+			continue
+		}
+
+		id, err := sess.principalID(name)
+		if err != nil {
+			return nil, directoryDown(sess, err)
+		}
+
+		has[id] = name
+
+		if p.replace && p.edits[id] == nil {
+			out = append(out, &shareEdit{id: id, name: name})
 		}
 	}
 
 	for _, pid := range sortedEditKeys(p.edits) {
 		e := p.edits[pid]
 
-		keep, serr := s.checkPrincipal(ctx, sess, a, acl, e)
+		keep, serr := s.checkPrincipal(ctx, sess, a, has, e)
 		if serr != nil {
 			return nil, serr
 		}
@@ -405,27 +427,36 @@ func (s *Server) shareCheck(ctx context.Context, sess *session, a *account, acl 
 		}
 	}
 
-	sort.SliceStable(out, func(i, j int) bool { return out[i].id < out[j].id })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].name < out[j].name })
 
 	return out, nil
 }
 
-// checkPrincipal validates the principal of one edit and reports whether
-// the edit changes anything: removing an entry that is not there does
-// not.
-func (s *Server) checkPrincipal(ctx context.Context, sess *session, a *account, acl map[string]string,
+// directoryDown is the set error when the backend cannot be asked.
+func directoryDown(sess *session, err error) *setError {
+	sess.log.Warn("jmap: principal lookup failed", "err", err)
+
+	return &setError{Type: setServerFail, Description: descDirectoryDown}
+}
+
+// checkPrincipal validates the principal of one edit, finds its name and
+// reports whether the edit changes anything: removing an entry that is not
+// there does not. has are the names of those that have one.
+func (s *Server) checkPrincipal(ctx context.Context, sess *session, a *account, has map[string]string,
 	e *shareEdit,
 ) (bool, *setError) {
 	key := propShareWith + "/" + e.id
 
 	switch {
-	case e.id == a.owner:
+	case e.id == a.id && !a.public:
 		return false, invalidProperty(key, "the owner's rights are implicit and not part of shareWith")
-	case !isPrincipalID(e.id):
+	case s.ids == nil && !isPrincipalName(e.id), s.ids != nil && !validID(e.id):
 		return false, invalidProperty(key, descNoPrincipal)
 	}
 
-	if _, has := acl[e.id]; has {
+	if name, ok := has[e.id]; ok {
+		e.name = name
+
 		return true, nil
 	}
 
@@ -433,18 +464,18 @@ func (s *Server) checkPrincipal(ctx context.Context, sess *session, a *account, 
 		return false, nil
 	}
 
-	known, err := s.knownPrincipal(ctx, sess, e.id)
+	found, err := s.principalByID(ctx, sess, e.id)
 
 	switch {
 	case errors.Is(err, errLookupBudget), errors.Is(err, errMissBudget):
 		return false, &setError{Type: "rateLimit", Properties: []string{key}, Description: err.Error()}
 	case err != nil:
-		sess.log.Warn("jmap: principal lookup failed", "err", err)
-
-		return false, &setError{Type: setServerFail, Description: descDirectoryDown}
-	case !known:
+		return false, directoryDown(sess, err)
+	case found == nil, strings.HasPrefix(found.id, goneAccountID):
 		return false, invalidProperty(key, descNoPrincipal)
 	}
+
+	e.name = found.name
 
 	return true, nil
 }
@@ -488,7 +519,7 @@ func (s *Server) shareApply(sess *session, a *account, mb *model.Mailbox, edits 
 	for _, e := range edits {
 		var old string
 
-		rights, _, err := mod.ModifyACL(mb.Name, e.id, -1, func(cur string) string {
+		rights, _, err := mod.ModifyACL(mb.Name, e.name, -1, func(cur string) string {
 			old = cur
 
 			if e.want == nil {
@@ -500,13 +531,13 @@ func (s *Server) shareApply(sess *session, a *account, mb *model.Mailbox, edits 
 
 		switch {
 		case errors.Is(err, model.ErrPointerSync):
-			sess.log.Warn("jmap: shared pointer not updated", "mailbox", mb.Name, "identifier", e.id, "err", err)
+			sess.log.Warn("jmap: shared pointer not updated", "mailbox", mb.Name, "identifier", e.name, "err", err)
 		case err != nil:
 			return err
 		}
 
 		s.o.Principals.Notices.Record(sharenotice.Change{
-			Owner: a.owner, MailboxID: mb.ID, Mailbox: mb.Name, Grantee: e.id, By: sess.account,
+			Owner: a.owner, MailboxID: mb.ID, Mailbox: mb.Name, Grantee: e.name, By: sess.account,
 			Old: sharenotice.Effective(old, anyone), New: sharenotice.Effective(rights, anyone),
 		})
 	}
