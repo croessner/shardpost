@@ -815,6 +815,37 @@ func TestAccountIDNotNamed(t *testing.T) {
 	}
 }
 
+// unnamedLookup names the unique user id at a login only, as a backend does
+// whose search without a password is configured apart.
+type unnamedLookup struct{ *uidDirectory }
+
+func (d unnamedLookup) Lookup(ctx context.Context, name, protocol string, client net.Addr) (*auth.Result, error) {
+	res, err := d.uidDirectory.Lookup(ctx, name, protocol, client)
+	if err == nil {
+		res.UniqueUserIDField = ""
+	}
+
+	return res, err
+}
+
+// TestAccountIDLookupNotNamed: an owner whose lookup names no unique user
+// id is left out of the session, not listed under the account name.
+func TestAccountIDLookupNotNamed(t *testing.T) {
+	f := newSharing(t)
+	s := newTestServer(t, sharingOpts, func(o *Options) {
+		o.Store, o.Auth, o.UniqueAccountID = f.store, unnamedLookup{newUIDDirectory()}, true
+	})
+
+	got := sessionJSON(t, s).Accounts
+	if _, own := got[uidTest]; !own || len(got) != 2 {
+		t.Errorf("accounts %v, want the own and the public one", got)
+	}
+
+	if _, ok := got[publicAccountID]; !ok {
+		t.Errorf("accounts %v without the public one", got)
+	}
+}
+
 // TestAccountIDTakenAtOnce: of two accounts with one id that log in at the
 // same time, one is refused.
 func TestAccountIDTakenAtOnce(t *testing.T) {

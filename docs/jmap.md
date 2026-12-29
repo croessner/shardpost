@@ -2066,7 +2066,9 @@ folders are left out, and nothing is pushed for it. The backend has to name
 the attribute for lookups without a password as well; the ids of accounts
 that share folders come from those.
 
-An update of ShardPost changes no ids: `unique_user_id` has to be chosen.
+The account name stays the id until `unique_user_id` is chosen. Up to 0.57
+there was also `jmap.account_id_attribute`; see the notes on 0.58.0 under
+[Releases](README.md#releases) before updating an installation that sets it.
 
 The attribute has to hold exactly one value per account that is a valid
 id, unique (also without regard to case), never changes and is never given to
