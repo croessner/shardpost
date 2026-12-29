@@ -48,7 +48,7 @@ are documented as [manual pages](man/README.md).
 
 What the releases brought, newest first:
 
-- **0.58.1** (2026-12-29): `shardpost push` no longer converts the records of a worker that used account names as ids. After a switch from `account` to `unique_user_id`, it reports each shared account once as revoked under its old id.
+- **0.58.1** (2026-12-29): `shardpost push` no longer converts the records of a worker that used account names as ids. After a switch from `account` to `unique_user_id`, it reports the shared accounts as revoked under their old ids, once and without a guarantee that every client gets it; clients learn the new ids from the session.
 - **0.58.0** (2026-12-29): `jmap.account_id_attribute` is gone; `jmap.account_id: unique_user_id` takes the account id only from the attribute that the authentication backend names. Before the update, remove the setting from the configuration file, which does not load with it, and the variable `JMAP_ACCOUNT_ID_ATTRIBUTE`, which is ignored now. An installation that set only the attribute has to set `jmap.account_id: unique_user_id` as well and to let Nauthilus name the same attribute; otherwise its account ids change. See [Account ids](jmap.md#account-ids).
 - **0.57.0** (2026-12-29): `jmap.account_id: unique_user_id` takes the JMAP account id from the attribute that Nauthilus names in `unique_user_id_field`; see [Account ids](jmap.md#account-ids). LMTP accepts message lines of up to 1 MiB.
 - **0.56.1** (2026-12-29): security updates: Go 1.27.5, golang.org/x/net 0.64.0, OpenTelemetry 1.47.0, go-smtp 0.25.1.

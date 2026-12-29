@@ -611,9 +611,9 @@ func checkGone(t *testing.T, f *sharing, d *uidDirectory, sp *sharedPush) {
 	}
 }
 
-// TestAccountIDPushOldKeys: the backlog of a subscription names only
+// TestAccountIDPushGoneAccounts: the backlog of a subscription names only
 // accounts the user has now.
-func TestAccountIDPushOldKeys(t *testing.T) {
+func TestAccountIDPushGoneAccounts(t *testing.T) {
 	f := newSharing(t, withIDs(newUIDDirectory()))
 
 	sess := &session{account: "test", id: uidTest, user: f.test, own: f.test, srv: f.s, views: &views{store: f.store}, log: f.s.o.Log}
