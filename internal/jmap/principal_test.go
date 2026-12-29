@@ -33,10 +33,9 @@ type directory struct {
 	alias   map[string]string // alias -> account
 	lookups int
 	client  string // the client address of the last lookup
-	// uid are the unique user ids, account -> id; byUID makes the
-	// directory find an account by its id as well, down fail.
-	uid         map[string]string
-	byUID, down bool
+	// uid are the unique user ids, account -> id; down makes it fail.
+	uid  map[string]string
+	down bool
 }
 
 func newDirectory() *directory {
@@ -73,12 +72,6 @@ func (d *directory) Lookup(_ context.Context, address, _ string, client net.Addr
 
 	if d.down {
 		return nil, auth.ErrTemporary
-	}
-
-	for a, id := range d.uid {
-		if d.byUID && id == address {
-			return d.result(a), nil
-		}
 	}
 
 	if a, ok := d.alias[address]; ok {

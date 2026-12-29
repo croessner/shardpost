@@ -69,6 +69,8 @@ type accountIDs struct {
 	auth auth.Authenticator
 	log  *slog.Logger
 	now  func() time.Time
+	// shard tells the accounts served here from others.
+	shard ShardGate
 
 	mu     sync.Mutex
 	byName map[string]accountIDEntry
@@ -76,21 +78,23 @@ type accountIDs struct {
 }
 
 // accountIDEntry is what is known of one account; err is why it has no
-// id. The backend is asked again after until.
+// id, far that it is served on another shard. The backend is asked again
+// after until.
 type accountIDEntry struct {
 	id    string
 	err   error
+	far   bool
 	until time.Time
 }
 
 // newAccountIDs takes the ids from the authentication backend; nil unless
 // unique is set.
-func newAccountIDs(unique bool, a auth.Authenticator, log *slog.Logger) *accountIDs {
+func newAccountIDs(unique bool, a auth.Authenticator, shard ShardGate, log *slog.Logger) *accountIDs {
 	if !unique {
 		return nil
 	}
 
-	return &accountIDs{auth: a, log: log, now: time.Now,
+	return &accountIDs{auth: a, log: log, now: time.Now, shard: shard,
 		byName: map[string]accountIDEntry{}, byID: map[string]string{}}
 }
 
@@ -110,8 +114,10 @@ func (d *accountIDs) fromResult(ctx context.Context, res *auth.Result) (string, 
 	// client. The other one may have been renamed since, so it is asked
 	// for again before this one is refused. A third may take the id
 	// meanwhile; that does not go on for ever.
+	here, _ := d.shard.serves(res)
+
 	for range 3 {
-		other := d.claim(res.Account, id)
+		other := d.claim(res.Account, id, !here)
 		if other == "" {
 			return id, nil
 		}
@@ -219,6 +225,29 @@ func (d *accountIDs) known(name string) (accountIDEntry, bool) {
 	return e, ok
 }
 
+// settled is what is remembered of an account that need not be asked for
+// again to name it as a principal: that it has no id counts as long as an id.
+func (d *accountIDs) settled(name string) (accountIDEntry, bool) {
+	e, ok := d.known(name)
+	if !ok || e.err != nil && !noSuchID(e.err) {
+		return e, false
+	}
+
+	until := e.until
+	if e.err != nil {
+		until = until.Add(accountIDTTL)
+	}
+
+	return e, d.now().Before(until)
+}
+
+// isFar reports whether an account was last seen on another shard.
+func (d *accountIDs) isFar(name string) bool {
+	e, _ := d.known(name)
+
+	return e.far
+}
+
 // unread reports whether the last lookup of an account failed a short
 // while ago and its id is not known.
 func (d *accountIDs) unread(name string) bool {
@@ -295,7 +324,7 @@ func (d *accountIDs) holder(id string) (string, bool) {
 // claim records the id of an account, unless another account has it: that
 // one is returned. An id that is not the one seen before is logged: clients
 // take the account for a new one.
-func (d *accountIDs) claim(name, id string) (other string) {
+func (d *accountIDs) claim(name, id string, far bool) (other string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -307,7 +336,7 @@ func (d *accountIDs) claim(name, id string) (other string) {
 		d.log.Warn("jmap: the account id changed", "account", name)
 	}
 
-	d.put(name, accountIDEntry{id: id, until: d.now().Add(accountIDTTL)})
+	d.put(name, accountIDEntry{id: id, far: far, until: d.now().Add(accountIDTTL)})
 
 	return ""
 }
@@ -425,14 +454,23 @@ func (s *Server) findOwner(sess *session, id string) (string, error) {
 	return "", failed
 }
 
-// noticeAccountID is the account id a share notification or an ACL names.
-// The account may be gone since; the id is then one that names no account.
+// goneID is the id of an account that has none: one that names no account.
+func goneID(name string) string {
+	sum := sha256.Sum256([]byte(name))
+
+	return goneAccountID + hex.EncodeToString(sum[:16])
+}
+
+// isGoneID reports whether an id is one of goneID.
+func (s *Server) isGoneID(id string) bool {
+	return s.ids != nil && strings.HasPrefix(id, goneAccountID)
+}
+
+// noticeAccountID is the account id a share notification names. The account may be gone since; the id is then one that names no account.
 func (s *session) noticeAccountID(owner string) (string, error) {
 	id, err := s.idOf(owner)
 	if noSuchID(err) {
-		sum := sha256.Sum256([]byte(owner))
-
-		return goneAccountID + hex.EncodeToString(sum[:16]), nil
+		return goneID(owner), nil
 	}
 
 	return id, err

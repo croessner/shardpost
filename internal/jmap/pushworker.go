@@ -423,7 +423,7 @@ func runPushWorker(ctx context.Context, o WorkerOptions, hooks *pushTestHooks) e
 	}
 
 	w := &worker{o: o, hooks: hooks,
-		srv:        &Server{o: Options{Store: o.Store, Log: o.Log, Sharing: o.Sharing}, ids: newAccountIDs(o.UniqueAccountID, o.Directory, o.Log)},
+		srv:        &Server{o: Options{Store: o.Store, Log: o.Log, Sharing: o.Sharing}, ids: newAccountIDs(o.UniqueAccountID, o.Directory, ShardGate{}, o.Log)},
 		watches:    newWatchHub(o.Store, o.MaxWatches, o.Log),
 		events:     make(chan partEvent, 256),
 		verifyKick: make(chan struct{}, 1),

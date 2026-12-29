@@ -312,6 +312,8 @@ type Server struct {
 	noShardAttr sync.Once
 	// misses bounds the principal lookups that find nothing, per account.
 	misses *missBudget
+	// found are the principals users found by their address.
+	found *foundPrincipals
 	// capLogged remembers the shared accounts already logged as cut at
 	// jmap.max_shared_mailboxes.
 	capLogged sync.Map
@@ -360,12 +362,13 @@ func New(o Options) *Server {
 		o.Load.RetryAfter = DefaultLoad.RetryAfter
 	}
 
-	s := &Server{o: o, mux: http.NewServeMux(), ids: newAccountIDs(o.UniqueAccountID, o.Auth, o.Log),
+	s := &Server{o: o, mux: http.NewServeMux(), ids: newAccountIDs(o.UniqueAccountID, o.Auth, o.Shard, o.Log),
 		inAPI:    newLimiter("requests", o.Limits.MaxConcurrentRequests),
 		inUpload: newLimiter("uploads", o.Limits.MaxConcurrentUpload),
 		inDown:   newLimiter("downloads", o.Limits.MaxConcurrentDownloads),
 		inEvents: newLimiter("event_sources", o.Limits.MaxEventSources),
-		closing:  make(chan struct{}), misses: newMissBudget(o.Principals.MissPerMinute)}
+		closing:  make(chan struct{}), misses: newMissBudget(o.Principals.MissPerMinute),
+		found: newFoundPrincipals()}
 
 	if o.Load.MaxConcurrentPerIP > 0 {
 		s.perIP = newLimiter("per_ip", o.Load.MaxConcurrentPerIP)

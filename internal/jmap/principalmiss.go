@@ -1,6 +1,7 @@
 package jmap
 
 import (
+	"maps"
 	"sync"
 	"time"
 )
@@ -91,6 +92,69 @@ func (m *missBudget) miss(account string) {
 	m.refill(b, now)
 	b.tokens = max(b.tokens-1, 0)
 	b.used = now
+}
+
+// The found principals a process remembers, and for how long: until then a
+// client can name in a request what it found in an earlier one.
+const (
+	maxFoundPrincipals = 50000
+	foundPrincipalTTL  = time.Hour
+)
+
+// foundKey is a principal id as one user found it.
+type foundKey struct{ account, id string }
+
+// foundPrincipals are the principals users found by their address, where
+// the ids are not the names. An id leads to a name only for the user who
+// named it before, so that nobody can turn ids into addresses.
+type foundPrincipals struct {
+	mu    sync.Mutex
+	names map[foundKey]foundName
+	now   func() time.Time
+}
+
+// foundName is the name an id was found with.
+type foundName struct {
+	name  string
+	until time.Time
+}
+
+func newFoundPrincipals() *foundPrincipals {
+	return &foundPrincipals{names: map[foundKey]foundName{}, now: time.Now}
+}
+
+// add remembers a principal the user of an account found. At the bound the
+// expired ones go, and a tenth of all if none is.
+func (f *foundPrincipals) add(account string, p *principal) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	now := f.now()
+
+	if len(f.names) >= maxFoundPrincipals {
+		maps.DeleteFunc(f.names, func(_ foundKey, n foundName) bool { return now.After(n.until) })
+	}
+
+	if len(f.names) >= maxFoundPrincipals {
+		n := maxFoundPrincipals / 10
+
+		maps.DeleteFunc(f.names, func(foundKey, foundName) bool { n--; return n >= 0 })
+	}
+
+	f.names[foundKey{account, p.id}] = foundName{name: p.name, until: now.Add(foundPrincipalTTL)}
+}
+
+// name is the name the user of an account found an id with.
+func (f *foundPrincipals) name(account, id string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	n, ok := f.names[foundKey{account, id}]
+	if !ok || f.now().After(n.until) {
+		return "", false
+	}
+
+	return n.name, true
 }
 
 // makeRoom keeps the map below maxMissBuckets before one more is added:

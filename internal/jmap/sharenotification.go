@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
-	"strings"
 	"time"
 
 	"shardpost/internal/model"
@@ -85,7 +84,7 @@ func changedBy(sess *session, by string) (map[string]any, error) {
 	out := map[string]any{propName: by, propEmail: emailOf(by), propPrincipalID: nil}
 
 	id, err := sess.principalID(by)
-	if err == nil && !strings.HasPrefix(id, goneAccountID) {
+	if err == nil && !sess.srv.isGoneID(id) {
 		out[propPrincipalID] = id
 	}
 

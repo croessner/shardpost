@@ -311,7 +311,7 @@ func newIDCache(t *testing.T) (*uidDirectory, *accountIDs, *time.Time, func(name
 
 	now := time.Unix(1000, 0)
 	d := newUIDDirectory()
-	ids := newAccountIDs(true, d, slog.New(slog.DiscardHandler))
+	ids := newAccountIDs(true, d, ShardGate{}, slog.New(slog.DiscardHandler))
 	ids.now = func() time.Time { return now }
 
 	return d, ids, &now, func(name, want string) error {
@@ -408,7 +408,7 @@ func TestAccountIDBound(t *testing.T) {
 	_, ids, _, _ := newIDCache(t)
 
 	for i := range maxAccountIDs + 1 {
-		ids.claim(fmt.Sprint("u", i), fmt.Sprint("id", i))
+		ids.claim(fmt.Sprint("u", i), fmt.Sprint("id", i), false)
 	}
 
 	want := maxAccountIDs - maxAccountIDs/10 + 1
@@ -416,7 +416,7 @@ func TestAccountIDBound(t *testing.T) {
 		t.Errorf("%d names and %d ids, want %d", len(ids.byName), len(ids.byID), want)
 	}
 
-	ids.claim(fmt.Sprint("u", maxAccountIDs), fmt.Sprint("id", maxAccountIDs))
+	ids.claim(fmt.Sprint("u", maxAccountIDs), fmt.Sprint("id", maxAccountIDs), false)
 
 	if len(ids.byName) != want {
 		t.Errorf("an account known already displaced others: %d", len(ids.byName))
@@ -779,7 +779,7 @@ func TestAccountIDSource(t *testing.T) {
 	} {
 		res := &auth.Result{Account: "alice", UniqueUserIDField: c.field, Attributes: map[string][]string{"uid": {"u-1"}, "entryUUID": {"e-1"}}}
 
-		got, err := newAccountIDs(c.unique, newUIDDirectory(), slog.New(slog.DiscardHandler)).fromResult(t.Context(), res)
+		got, err := newAccountIDs(c.unique, newUIDDirectory(), ShardGate{}, slog.New(slog.DiscardHandler)).fromResult(t.Context(), res)
 		if got != c.want || errors.Is(err, errNoAccountID) != (c.want == "") {
 			t.Errorf("%+v: %q %v", c, got, err)
 		}

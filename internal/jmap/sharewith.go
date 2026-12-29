@@ -471,7 +471,7 @@ func (s *Server) checkPrincipal(ctx context.Context, sess *session, a *account, 
 		return false, &setError{Type: "rateLimit", Properties: []string{key}, Description: err.Error()}
 	case err != nil:
 		return false, directoryDown(sess, err)
-	case found == nil, strings.HasPrefix(found.id, goneAccountID):
+	case found == nil, s.isGoneID(found.id):
 		return false, invalidProperty(key, descNoPrincipal)
 	}
 

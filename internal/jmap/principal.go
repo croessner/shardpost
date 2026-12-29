@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -176,10 +177,20 @@ func (s *session) ownView() model.User {
 }
 
 // principalID is the principal id of an account name. An identifier that is
-// no account here any more, or one without a usable id, has an id of its
+// no account here (any more), or one without a usable id, has an id of its
 // own that names no account.
+//
+// Anything can be written into an ACL, so its identifiers are the same
+// oracle as an exact lookup (missBudget): one that turns out to be no
+// account here costs a miss, and is not asked for again as long as an id
+// would not be.
 func (s *session) principalID(name string) (string, error) {
-	if name == s.account {
+	d := s.srv.ids
+
+	switch {
+	case d == nil:
+		return name, nil
+	case name == s.account:
 		return s.personalID(), nil
 	}
 
@@ -188,12 +199,37 @@ func (s *session) principalID(name string) (string, error) {
 		return id, nil
 	}
 
-	id, err := s.noticeAccountID(name)
-	if err == nil {
-		c.ids[name] = id
+	e, ok := d.settled(name)
+	if !ok {
+		if !s.srv.misses.allow(s.account) {
+			s.srv.logLookup(s, name, "refused: miss budget")
+
+			return "", fmt.Errorf("%w: %w", errIDUnread, errMissBudget)
+		}
+
+		id, err := s.idOf(name)
+		if err != nil && !noSuchID(err) {
+			return "", err
+		}
+
+		e = accountIDEntry{id: id, err: err, far: d.isFar(name)}
+
+		if err != nil || e.far {
+			s.srv.misses.miss(s.account)
+			s.srv.logLookup(s, name, lookupUnknown)
+		} else {
+			s.srv.logLookup(s, name, lookupFound)
+		}
 	}
 
-	return id, err
+	id := e.id
+	if e.err != nil || e.far {
+		id = goneID(name)
+	}
+
+	c.ids[name] = id
+
+	return id, nil
 }
 
 // visibleSet is the principals a user sees without a lookup, in the order
@@ -217,7 +253,7 @@ func (s *Server) visiblePrincipals(sess *session) (*visibleSet, error) {
 	own := sess.ownView()
 
 	if s.o.Sharing.SharedPrefix != "" {
-		if err := s.sharingOwners(own, sess.account, cand); err != nil {
+		if err := s.sharingOwners(sess, own, cand); err != nil {
 			return nil, err
 		}
 	}
@@ -283,7 +319,7 @@ func (vs *visibleSet) fill(sess *session, names []string) error {
 // sharingOwners adds the owners who share mailboxes with the user — the
 // ones its pointers name that still have a pointer — as far as the
 // session resource looks for shared accounts.
-func (s *Server) sharingOwners(own model.User, login string, into map[string]bool) error {
+func (s *Server) sharingOwners(sess *session, own model.User, into map[string]bool) error {
 	for owner, steps := "", 0; steps < s.o.Sharing.MaxAccounts; steps++ {
 		next, ok, err := model.NextSharedOwner(own, owner)
 		if err != nil {
@@ -296,7 +332,7 @@ func (s *Server) sharingOwners(own model.User, login string, into map[string]boo
 
 		owner = next
 
-		if owner == login || !isPrincipalName(owner) {
+		if owner == sess.account || !isPrincipalName(owner) {
 			continue
 		}
 
@@ -305,9 +341,19 @@ func (s *Server) sharingOwners(own model.User, login string, into map[string]boo
 			return err
 		}
 
-		if len(refs) > 0 {
-			into[owner] = true
+		if len(refs) == 0 {
+			continue
 		}
+
+		// The owner of a shared account has its id, wherever the account
+		// is served now.
+		if sess.pcache().ids[owner], err = sess.noticeAccountID(owner); err != nil {
+			delete(sess.pcache().ids, owner)
+
+			return err
+		}
+
+		into[owner] = true
 	}
 
 	return nil
@@ -341,7 +387,12 @@ func (s *Server) principalState(sess *session, vs *visibleSet) string {
 	h := sha256.New()
 
 	for i := range vs.all {
-		_, _ = h.Write([]byte(vs.all[i].id + " " + vs.all[i].name + "\n"))
+		p := &vs.all[i]
+		_, _ = h.Write([]byte(p.name + "\n"))
+
+		if p.id != p.name {
+			_, _ = h.Write([]byte(p.id + "\n"))
+		}
 	}
 
 	_, _ = h.Write([]byte(strconv.FormatBool(vs.more) + "\n" + s.sharingFingerprint(sess)))
@@ -366,9 +417,9 @@ var errMissBudget = errors.New("too many lookups of addresses that are no princi
 // another shard all make the same lookup and are no result (nil). The
 // answer is kept for the request.
 //
-// Where ids are not the names, the backend is asked for the account last
-// seen with an id, or else for the id itself: whether it finds an account
-// by that is a matter of its configuration.
+// Where ids are not the names, an id is known only to a user who found the
+// account by its address before (foundPrincipals): anybody else would
+// learn the address from it.
 //
 // A lookup is bounded per request (jmap.max_principal_lookups) and its
 // misses per account across requests (missBudget); it goes to the
@@ -376,33 +427,32 @@ var errMissBudget = errors.New("too many lookups of addresses that are no princi
 // it, and it is logged.
 func (s *Server) lookupPrincipal(ctx context.Context, sess *session, key string, byID bool) (*principal, error) {
 	c := sess.pcache()
-	if p, ok := c.found[key]; ok {
+	byID = byID && s.ids != nil
+
+	asked := key
+	if byID {
+		asked = "id " + key // no address has a space
+	}
+
+	if p, ok := c.found[asked]; ok {
 		return p, nil
 	}
 
-	ask, isName, ok := s.askFor(key, byID)
+	ask, ok := s.askFor(sess, key, byID)
 	if !ok {
 		return nil, nil
 	}
 
-	if c.lookups >= s.o.Principals.MaxLookups {
-		return nil, errLookupBudget
+	if err := s.takeLookup(sess, key); err != nil {
+		return nil, err
 	}
-
-	if !s.misses.allow(sess.account) {
-		s.logLookup(sess, key, "refused: miss budget")
-
-		return nil, errMissBudget
-	}
-
-	c.lookups++
 
 	ctx, cancel := context.WithTimeout(ctx, principalLookupTimeout)
 	defer cancel()
 
 	res, err := s.o.Auth.Lookup(ctx, ask, "jmap", sess.clientAddr())
 
-	p, result, err := s.lookupResult(ctx, ask, isName, res, err)
+	p, result, err := s.lookupResult(ctx, ask, res, err)
 	if p != nil && byID && p.id != key {
 		p, result = nil, lookupUnknown
 	}
@@ -415,29 +465,41 @@ func (s *Server) lookupPrincipal(ctx context.Context, sess *session, key string,
 
 	if p == nil {
 		s.misses.miss(sess.account)
-
-		if ask != key {
-			s.ids.forget(ask) // the id is somebody else's by now, or nobody's
-		}
+	} else if s.ids != nil {
+		s.found.add(sess.account, p)
 	}
 
-	c.found[key] = p
+	c.found[asked] = p
 
 	return p, nil
 }
 
-// askFor is what the backend is asked for to find an address or an id, and
-// whether that is an account name; not ok is what can name no principal.
-func (s *Server) askFor(key string, byID bool) (ask string, isName, ok bool) {
-	if !byID || s.ids == nil {
-		return key, true, isPrincipalName(key) && key == strings.ToLower(key) && strings.Contains(key, "@")
+// takeLookup counts a lookup, or says why it may not be made.
+func (s *Server) takeLookup(sess *session, key string) error {
+	c := sess.pcache()
+	if c.lookups >= s.o.Principals.MaxLookups {
+		return errLookupBudget
 	}
 
-	if name, known := s.ids.holder(key); known {
-		return name, true, true
+	if !s.misses.allow(sess.account) {
+		s.logLookup(sess, key, "refused: miss budget")
+
+		return errMissBudget
 	}
 
-	return key, false, validID(key) && key != publicAccountID && !strings.HasPrefix(key, goneAccountID)
+	c.lookups++
+
+	return nil
+}
+
+// askFor is the address the backend is asked for to find an address or an
+// id; not ok is what names no principal for this user.
+func (s *Server) askFor(sess *session, key string, byID bool) (string, bool) {
+	if byID {
+		return s.found.name(sess.account, key)
+	}
+
+	return key, isPrincipalName(key) && key == strings.ToLower(key) && strings.Contains(key, "@")
 }
 
 // The results of a principal lookup, as they are logged.
@@ -450,9 +512,9 @@ const (
 	lookupFailed  = "failed"
 )
 
-// lookupResult classifies the backend's answer to a lookup; isName says that
-// an account name was asked for. The error is that of a failed one.
-func (s *Server) lookupResult(ctx context.Context, ask string, isName bool, res *auth.Result, err error) (*principal, string, error) {
+// lookupResult classifies the backend's answer to a lookup of an address.
+// The error is that of a failed one.
+func (s *Server) lookupResult(ctx context.Context, ask string, res *auth.Result, err error) (*principal, string, error) {
 	switch {
 	case errors.Is(err, auth.ErrInvalid):
 		return nil, lookupUnknown, nil
@@ -462,7 +524,7 @@ func (s *Server) lookupResult(ctx context.Context, ask string, isName bool, res 
 
 	p := &principal{name: strings.ToLower(strings.TrimSpace(res.Account))}
 
-	if isName && p.name != ask || !isPrincipalName(p.name) {
+	if p.name != ask || !isPrincipalName(p.name) {
 		return nil, lookupAlias, nil
 	}
 

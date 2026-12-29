@@ -857,18 +857,24 @@ around that. The principals a user sees are:
   after the same lookup.
 
 With `jmap.account_id: unique_user_id` a client finds a new person by the
-exact address with `Principal/query` and uses the id it gets. An id that
-is none of the above is looked up as the account this process last saw
-with it, and otherwise by the id itself, which finds something only where
-the backend resolves a user by that attribute too. With several
-front-ends, set the backend up for that, or let clients send the query
-and the `shareWith` that uses its id in one request.
+exact address with `Principal/query` and uses the id it gets. The id leads
+to the account only for the user who found it, for an hour and in the
+process that answered the query: otherwise anybody could turn ids into
+addresses. Where another front-end answers the next request, or after a
+restart, the client has to search again, or send the query and the
+`shareWith` in one request.
 
-An identifier in an ACL that has no account any more, or one without a
-usable id, is shown with an id that begins with `_gone-` and names no
+An identifier in an ACL that has no account any more, one of another shard
+or without a usable id is shown with an id that begins with `_gone-` and names no
 account, so that a client can keep the entry or remove it; it is refused
-for a new entry. While the id of one of the principals cannot be read, the
-Principal calls and `shareWith` are `serverUnavailable` rather than
+for a new entry. The id changes with that, but the state of the mailboxes
+does not until the ACL changes. The ids of identifiers in ACLs come from
+the lookups described under [Account ids](#account-ids). These have the time
+limit given there instead of `jmap.max_principal_lookups` and carry no
+client address; an identifier that is no account here costs a miss and is
+not asked for again for 15 minutes. While an id cannot be read, or no miss
+is left, the Principal calls and a `Mailbox/get` of `shareWith` answer
+`serverUnavailable` (and a change of `shareWith` `serverFail`) rather than
 incomplete: a client that wrote back a map without somebody would take
 their rights away.
 

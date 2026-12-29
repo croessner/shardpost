@@ -2,8 +2,11 @@ package jmap
 
 import (
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The unique user ids of the principal fixture's accounts.
@@ -94,8 +97,7 @@ func TestPrincipalIDsAndNames(t *testing.T) {
 }
 
 // TestPrincipalIDFound: a person that shares nothing with the user is found
-// by the exact address, and then by the id, on another front-end too if the
-// directory finds accounts by it.
+// by the exact address, and then by the id, but only by that user.
 func TestPrincipalIDFound(t *testing.T) {
 	f := newPrincipalIDs(t)
 	get := `{"ids":["` + idErin + `"]}`
@@ -118,11 +120,89 @@ func TestPrincipalIDFound(t *testing.T) {
 		}
 	}
 
-	other := newPrincipalIDs(t)
-	other.dir.byUID = true
+	// erin has been seen by now, but carol never named her address.
+	f.ok(t, pErin, "Principal/get", `{"ids":null}`)
 
-	if got := resultIDs(other.ok(t, pAlice, "Principal/get", `{"ids":["`+idErin+`","`+idFar+`"]}`)); len(got) != 1 || got[0] != idErin {
-		t.Errorf("found by id in the directory: %v", got)
+	if got := resultIDs(f.ok(t, pCarol, "Principal/get", get)); len(got) != 0 {
+		t.Errorf("an id told carol the address: %v", got)
+	}
+}
+
+// TestPrincipalIDOneRequest: what a request found by an address is known by
+// its id, and not by the address, in the rest of the request.
+func TestPrincipalIDOneRequest(t *testing.T) {
+	f := newPrincipalIDs(t)
+	sess := &session{account: pAlice, id: idAlice, srv: f.s, log: f.s.o.Log, user: f.alice}
+
+	if p, err := f.s.lookupPrincipal(t.Context(), sess, pErin, false); err != nil || p == nil || p.id != idErin {
+		t.Fatalf("lookup: %v, %v", p, err)
+	}
+
+	for id, want := range map[string]bool{idErin: true, pErin: false} {
+		if p, err := f.s.principalByID(t.Context(), sess, id); err != nil || (p != nil) != want {
+			t.Errorf("%s: %v, %v", id, p, err)
+		}
+	}
+}
+
+// TestPrincipalIDOfACL: identifiers anybody can write into an ACL tell no
+// more than an exact lookup: misses are counted, and an account of another
+// shard looks like none.
+func TestPrincipalIDOfACL(t *testing.T) {
+	f := newPrincipalIDs(t, func(o *Options) { o.Principals.MissPerMinute = 5 })
+
+	if err := f.alice.SetACL("Team", pFar, "lr"); err != nil {
+		t.Fatal(err)
+	}
+
+	for id := range f.shareOf(t, "Team") {
+		if id != idBob && id != goneID(pFar) {
+			t.Errorf("Team is shared with %s", id)
+		}
+	}
+
+	for i := range 10 {
+		if err := f.alice.SetACL("Team", fmt.Sprintf("guess%d@example.org", i), "lr"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	was := f.dir.lookups
+
+	if name, res := f.call(t, pAlice, "Mailbox/get", `{"properties":["shareWith"]}`); name != "error" || res["type"] != errServerUnavailable {
+		t.Errorf("%s %v", name, res)
+	}
+
+	// dave and far have cost two of the five.
+	if n := f.dir.lookups - was; n > 4 {
+		t.Errorf("%d lookups", n)
+	}
+}
+
+// TestFoundPrincipals: a found id is forgotten after a while, and the
+// memory is bounded.
+func TestFoundPrincipals(t *testing.T) {
+	now := time.Now()
+	found := newFoundPrincipals()
+	found.now = func() time.Time { return now }
+
+	for i := range maxFoundPrincipals + 1 {
+		found.add("a", &principal{id: strconv.Itoa(i), name: "n"})
+	}
+
+	if len(found.names) > maxFoundPrincipals {
+		t.Errorf("%d remembered", len(found.names))
+	}
+
+	last := strconv.Itoa(maxFoundPrincipals)
+	if name, ok := found.name("a", last); !ok || name != "n" {
+		t.Error("the last one is not remembered")
+	}
+
+	now = now.Add(foundPrincipalTTL + time.Second)
+
+	if _, ok := found.name("a", last); ok {
+		t.Error("remembered for ever")
 	}
 }
 
