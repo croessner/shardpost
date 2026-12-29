@@ -503,7 +503,7 @@ func (s *Server) checkPrincipal(ctx context.Context, sess *session, a *account, 
 	}
 
 	if e.want == nil {
-		return false, s.nothingToRevoke(sess, e.id, key)
+		return false, s.nothingToRevoke(sess, has, e.id, key)
 	}
 
 	found, err := s.principalByID(ctx, sess, e.id)
@@ -523,14 +523,22 @@ func (s *Server) checkPrincipal(ctx context.Context, sess *session, a *account, 
 }
 
 // nothingToRevoke is the answer to the removal of an entry that is not
-// there: none, unless it may have been meant for one whose id is not known
-// now. That must not look done.
-func (s *Server) nothingToRevoke(sess *session, id, key string) *setError {
-	if !sess.pcache().unsure || s.isGoneID(id) {
+// there: none, unless it may have been meant for one of the ACL whose id is
+// not known now. That must not look done.
+func (s *Server) nothingToRevoke(sess *session, has map[string]string, id, key string) *setError {
+	if s.isGoneID(id) {
 		return nil
 	}
 
-	return &setError{Type: setRateLimit, Properties: []string{key}, Description: errMissBudget.Error()}
+	unsure := sess.pcache().unsure
+
+	for _, name := range has {
+		if unsure[name] {
+			return &setError{Type: setRateLimit, Properties: []string{key}, Description: errMissBudget.Error()}
+		}
+	}
+
+	return nil
 }
 
 // descNoPrincipal is a shareWith key that names no principal the user

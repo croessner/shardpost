@@ -248,6 +248,28 @@ func TestShareWithUnknownNow(t *testing.T) {
 	}
 }
 
+// TestShareWithExpiredMiss: that an account had no id a while ago says
+// nothing about now, so without a miss left a revocation by its id is not
+// called done. It is where the mailbox has no entry at all.
+func TestShareWithExpiredMiss(t *testing.T) {
+	f := newPrincipalIDs(t, func(o *Options) { o.Principals.MissPerMinute = 1 })
+	f.s.ids.store(pBob, accountIDEntry{err: errNoAccountID, until: time.Now().Add(-time.Hour)})
+	f.s.aclMisses.miss(pAlice)
+
+	empty := createShared(t, f.alice, "Empty", "")
+
+	res := f.ok(t, pAlice, "Mailbox/set", `{"update":{"`+f.team+`":{"shareWith/u-bob":null},"`+empty+`":{"shareWith/u-bob":null}}}`)
+
+	not, _ := res["notUpdated"].(map[string]any)
+	if serr, _ := not[f.team].(map[string]any); serr["type"] != setRateLimit {
+		t.Errorf("revoked: %v", res)
+	}
+
+	if not[empty] != nil {
+		t.Errorf("nothing to revoke: %v", not[empty])
+	}
+}
+
 // TestPrincipalLookupOnce: an account found by its id is not looked up
 // again by its address in the same request.
 func TestPrincipalLookupOnce(t *testing.T) {

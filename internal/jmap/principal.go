@@ -147,9 +147,9 @@ type principalCache struct {
 	base  *visibleSet
 	// ids are the principal ids of names, opened the shared accounts by
 	// the name of the owner.
-	// unsure says that one of them was taken for no account unasked.
+	// unsure are the names taken for no account without asking now.
 	ids    map[string]string
-	unsure bool
+	unsure map[string]bool
 	opened map[string]*account
 }
 
@@ -162,6 +162,7 @@ func (s *session) pcache() *principalCache {
 	if s.principals.found == nil {
 		s.principals.found = map[string]*principal{}
 		s.principals.ids = map[string]string{}
+		s.principals.unsure = map[string]bool{}
 		s.principals.opened = map[string]*account{}
 	}
 
@@ -203,11 +204,16 @@ func (s *session) principalID(name string) (string, error) {
 	}
 
 	e, fresh := d.settled(name)
-	if !fresh && s.srv.aclMisses.allow(s.account) {
+
+	switch {
+	case fresh:
+	case s.srv.aclMisses.allow(s.account):
 		var err error
 		if e, err = s.askPrincipal(name); err != nil {
 			return "", err
 		}
+	case e.id == "":
+		c.unsure[name] = true
 	}
 
 	id, err := s.shownID(name, e)
@@ -221,11 +227,7 @@ func (s *session) principalID(name string) (string, error) {
 // shownID is the principal id of an account name of which e is known.
 func (s *session) shownID(name string, e accountIDEntry) (string, error) {
 	switch {
-	case noSuchID(e.err):
-		return goneID(name), nil
 	case e.err != nil || e.id == "":
-		s.pcache().unsure = true
-
 		return goneID(name), nil
 	case !e.far:
 		return e.id, nil
