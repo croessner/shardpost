@@ -63,12 +63,23 @@ func (q *syncQueue) Read(j Job) ([]byte, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
-	return q.raw[j.ID], nil
+	raw, ok := q.raw[j.ID]
+	if !ok {
+		return nil, ErrNoJob
+	}
+
+	return raw, nil
 }
 
+// Update rewrites an existing job. As in the real queue, a job that a pass
+// still has in its list but that is done meanwhile does not come back.
 func (q *syncQueue) Update(j Job) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+
+	if _, ok := q.jobs[j.ID]; !ok {
+		return ErrNoJob
+	}
 
 	q.jobs[j.ID] = j
 
