@@ -17,12 +17,12 @@ import (
 
 // The account ids JMAP clients see. By default the id is the canonical
 // account name. That is no valid Id where the name is a mail address:
-// RFC 8620 1.2 allows A-Z a-z 0-9 - and _ only. With an AccountIDSource,
-// the id is the value of an attribute as the authentication backend
-// returns it, for the personal account from the login itself and for the
-// owner of a shared account from an identity lookup. Inside the server an
-// account is still its name: the store, the ACLs, the cursors and the
-// logs know nothing of these ids.
+// RFC 8620 1.2 allows A-Z a-z 0-9 - and _ only. With UniqueAccountID, the
+// id is the value of the attribute that the authentication backend names
+// as the unique user id (auth.Result.UniqueUserIDField), for the personal
+// account from the login itself and for the owner of a shared account from
+// an identity lookup. Inside the server an account is still its name: the
+// store, the ACLs, the cursors and the logs know nothing of these ids.
 //
 // An id is never guessed. A client keys what it stores by it, so an
 // account whose id cannot be read right now is unavailable (its own) or
@@ -60,32 +60,11 @@ var (
 	errIDUnread = errors.New("JMAP account id not readable now")
 )
 
-// AccountIDSource is where account ids come from; the zero value is the
-// account name.
-type AccountIDSource struct {
-	// Unique takes the attribute that the authentication backend names as
-	// the unique user id with each result (auth.Result.UniqueUserIDField).
-	Unique bool
-	// Attribute is the attribute to take when Unique is off or the backend
-	// names none.
-	Attribute string
-}
-
-// attribute is the attribute that holds the id in a result, "" for none.
-func (o AccountIDSource) attribute(res *auth.Result) string {
-	if o.Unique && res.UniqueUserIDField != "" {
-		return res.UniqueUserIDField
-	}
-
-	return o.Attribute
-}
-
 // accountIDs knows the ids of accounts. The nil value uses the names.
 type accountIDs struct {
-	source AccountIDSource
-	auth   auth.Authenticator
-	log    *slog.Logger
-	now    func() time.Time
+	auth auth.Authenticator
+	log  *slog.Logger
+	now  func() time.Time
 
 	mu     sync.Mutex
 	byName map[string]accountIDEntry
@@ -100,13 +79,14 @@ type accountIDEntry struct {
 	until time.Time
 }
 
-// newAccountIDs reads the ids from a source; nil without one.
-func newAccountIDs(source AccountIDSource, a auth.Authenticator, log *slog.Logger) *accountIDs {
-	if source == (AccountIDSource{}) {
+// newAccountIDs takes the ids from the authentication backend; nil unless
+// unique is set.
+func newAccountIDs(unique bool, a auth.Authenticator, log *slog.Logger) *accountIDs {
+	if !unique {
 		return nil
 	}
 
-	return &accountIDs{source: source, auth: a, log: log, now: time.Now,
+	return &accountIDs{auth: a, log: log, now: time.Now,
 		byName: map[string]accountIDEntry{}, byID: map[string]string{}}
 }
 
@@ -142,7 +122,7 @@ func (d *accountIDs) fromResult(ctx context.Context, res *auth.Result) (string, 
 
 // read takes the id out of a result: exactly one valid value.
 func (d *accountIDs) read(res *auth.Result) (string, error) {
-	attribute := d.source.attribute(res)
+	attribute := res.UniqueUserIDField
 	if attribute == "" {
 		return "", fmt.Errorf("%w: the authentication backend names no unique user id for account %q", errNoAccountID, res.Account)
 	}

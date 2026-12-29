@@ -504,7 +504,6 @@ var defaults = []struct {
 	{"jmap.shard_attribute", ""},
 	{"jmap.shard", ""},
 	{"jmap.account_id", ""},
-	{"jmap.account_id_attribute", ""},
 	{"jmap.public_base_url", ""},
 	{"jmap.insecure_auth", false},
 	{"jmap.max_size_upload", 0},

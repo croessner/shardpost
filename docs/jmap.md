@@ -2048,28 +2048,23 @@ within the server and the thing every log line names. Where account
 names are mail addresses this deviates from RFC 8620 1.2, which allows
 only `A-Z`, `a-z`, `0-9`, `-` and `_` in an id; a client that checks ids
 may refuse such an account. ShardPost can take the id from an attribute of
-the authentication result instead. Two settings decide which:
+the authentication result instead:
 
-| `jmap.account_id` | `jmap.account_id_attribute` | The account id is |
-|---|---|---|
-| empty or `account` | empty | the account name (the default) |
-| `unique_user_id` | empty | the attribute the backend names as the unique user id |
-| `unique_user_id` | set | the same; the configured attribute while the backend names none |
-| empty | set | the configured attribute, whatever the backend names |
+| `jmap.account_id` | The account id is |
+|---|---|
+| empty or `account` | the account name (the default) |
+| `unique_user_id` | the attribute the backend names as the unique user id |
 
-`unique_user_id` is the setting to choose: which attribute identifies a
-user is for the authentication backend to say. Nauthilus does it with
-`unique_user_id_field` in the search for the protocol `jmap`, which also
-has to return that attribute (such as `uid`). An attribute that is named
-but missing in the result is an error; the configured one does not replace
-it. With both settings, name the same attribute in both places: otherwise
-the ids change when the backend starts or stops naming one.
+Which attribute identifies a user is for the authentication backend to
+say. Nauthilus does it with `unique_user_id_field` in the search for the
+protocol `jmap`, which also has to return that attribute (such as `uid`).
+Over HTTP it names the attribute from 4.3.4 on.
 
-Without `jmap.account_id_attribute`, a backend that names none leaves an
-account without an id: it cannot log in over JMAP (503), its shared folders
-are left out, and nothing is pushed for it. The backend has to name the
-attribute for lookups without a password as well; the ids of accounts that
-share folders come from those.
+While the backend names no attribute, or one that is missing in the
+result, an account has no id: it cannot log in over JMAP (503), its shared
+folders are left out, and nothing is pushed for it. The backend has to name
+the attribute for lookups without a password as well; the ids of accounts
+that share folders come from those.
 
 An update of ShardPost changes no ids: `unique_user_id` has to be chosen.
 
@@ -2104,11 +2099,9 @@ another account later. Clients keep what they store under this id.
   authentication backend, for the ids in its `StateChange` objects.
 
 **Another attribute gives every account a new id**, and so does changing
-between the account name and an attribute. Moving from
-`account_id_attribute` to `unique_user_id` with the same attribute changes
-none, and front-ends may then differ for a while. A client that
-does not recognise the account under its new id starts again with an empty
-one and loses what it stored for the old id, so check the clients first.
+between the account name and an attribute. A client that does not recognise
+the account under its new id starts again with an empty one and loses what
+it stored for the old id, so check the clients first.
 Switch all front-ends and push workers at once: two front-ends with
 different settings behind one address show clients a different account with
 every request. Restart a server that remembers the ids of this one, such
@@ -2149,7 +2142,6 @@ jmap:
   shard_attribute: mailShard
   shard: shardpost
   account_id: ''                 # empty = the account name, or unique_user_id; see Account ids
-  account_id_attribute: ''       # the attribute for a backend that names none
   max_size_upload: 52428800
   upload_ttl_seconds: 86400      # how long an upload is kept; 3600..2592000
   max_size_request: 10485760

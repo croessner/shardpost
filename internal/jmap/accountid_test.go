@@ -86,11 +86,11 @@ func (d *uidDirectory) setDown(down bool) {
 }
 
 func newUIDDirectory() *uidDirectory {
-	return &uidDirectory{uids: map[string][]string{"test": {uidTest}, "alice": {uidAlice}, "bob": {"bob-3"}, "carol": {"carol-4"}}}
+	return &uidDirectory{names: "uid", uids: map[string][]string{"test": {uidTest}, "alice": {uidAlice}, "bob": {"bob-3"}, "carol": {"carol-4"}}}
 }
 
 func withIDs(d *uidDirectory) func(*Options) {
-	return func(o *Options) { o.Auth, o.AccountID = d, AccountIDSource{Attribute: "uid"} }
+	return func(o *Options) { o.Auth, o.UniqueAccountID = d, true }
 }
 
 // sessionJSON is the session resource, decoded.
@@ -311,7 +311,7 @@ func newIDCache(t *testing.T) (*uidDirectory, *accountIDs, *time.Time, func(name
 
 	now := time.Unix(1000, 0)
 	d := newUIDDirectory()
-	ids := newAccountIDs(AccountIDSource{Attribute: "uid"}, d, slog.New(slog.DiscardHandler))
+	ids := newAccountIDs(true, d, slog.New(slog.DiscardHandler))
 	ids.now = func() time.Time { return now }
 
 	return d, ids, &now, func(name, want string) error {
@@ -733,7 +733,7 @@ func TestAccountIDPush(t *testing.T) {
 		defer close(done)
 
 		_ = RunPushWorker(ctx, WorkerOptions{Store: f.store, KV: kv, Sender: sender, Instance: "w1", VAPIDPublicKey: vapid,
-			AccountID: AccountIDSource{Attribute: "uid"}, Directory: d,
+			UniqueAccountID: true, Directory: d,
 			Sharing: f.s.o.Sharing, Scan: 50 * time.Millisecond, Verify: 20 * time.Millisecond,
 			Poll: 50 * time.Millisecond, Coalesce: 10 * time.Millisecond})
 	}()
@@ -771,63 +771,47 @@ func TestAccountIDPush(t *testing.T) {
 }
 
 // TestAccountIDSource: the id is the attribute the backend names as the
-// unique user id. The configured one counts when the backend names none,
-// and also when it names one but the installation did not ask for that. A
-// named attribute without a value is not replaced by the configured one.
+// unique user id, and nothing else when it names none or one without a
+// value.
 func TestAccountIDSource(t *testing.T) {
-	res := func(field string) *auth.Result {
-		return &auth.Result{Account: "alice", UniqueUserIDField: field, Attributes: map[string][]string{"uid": {"u-1"}, "entryUUID": {"e-1"}}}
-	}
-
 	for _, c := range []struct {
-		source AccountIDSource
+		unique bool
 		field  string
 		want   string // "" for no id
 	}{
-		{AccountIDSource{}, "uid", "alice"},
-		{AccountIDSource{Unique: true}, "uid", "u-1"},
-		{AccountIDSource{Unique: true}, "UID", "u-1"},
-		{AccountIDSource{Unique: true}, "", ""},
-		{AccountIDSource{Unique: true, Attribute: "entryUUID"}, "uid", "u-1"},
-		{AccountIDSource{Unique: true, Attribute: "entryUUID"}, "", "e-1"},
-		{AccountIDSource{Unique: true, Attribute: "entryUUID"}, "absent", ""},
-		{AccountIDSource{Attribute: "entryUUID"}, "uid", "e-1"},
+		{false, "uid", "alice"},
+		{false, "", "alice"},
+		{true, "uid", "u-1"},
+		{true, "UID", "u-1"},
+		{true, "entryUUID", "e-1"},
+		{true, "", ""},
+		{true, "absent", ""},
 	} {
-		got, err := newAccountIDs(c.source, newUIDDirectory(), slog.New(slog.DiscardHandler)).fromResult(context.Background(), res(c.field))
+		res := &auth.Result{Account: "alice", UniqueUserIDField: c.field, Attributes: map[string][]string{"uid": {"u-1"}, "entryUUID": {"e-1"}}}
+
+		got, err := newAccountIDs(c.unique, newUIDDirectory(), slog.New(slog.DiscardHandler)).fromResult(t.Context(), res)
 		if got != c.want || errors.Is(err, errNoAccountID) != (c.want == "") {
-			t.Errorf("%+v with %q named: %q %v, want %q", c.source, c.field, got, err, c.want)
+			t.Errorf("%+v: %q %v", c, got, err)
 		}
 	}
 }
 
-// TestAccountIDNamedByBackend: changing from the configured attribute to
-// the one the backend names keeps every id a client sees when both are the
-// same attribute, before and after the backend starts to name it; without
-// any name there is no session.
-func TestAccountIDNamedByBackend(t *testing.T) {
-	f := newSharing(t)
+// TestAccountIDNotNamed: while the backend names no unique user id there
+// is no session, rather than one under another id.
+func TestAccountIDNotNamed(t *testing.T) {
 	d := newUIDDirectory()
-	server := func(source AccountIDSource) *Server {
-		return newTestServer(t, sharingOpts, func(o *Options) { o.Store, o.Auth, o.AccountID = f.store, d, source })
-	}
+	s := newTestServer(t, withIDs(d))
 
-	was := sessionJSON(t, server(AccountIDSource{Attribute: "uid"}))
-	both := server(AccountIDSource{Unique: true, Attribute: "uid"})
+	d.names = ""
 
-	if now := sessionJSON(t, both); !reflect.DeepEqual(was, now) {
-		t.Errorf("session before the backend names the attribute: %+v -> %+v", was, now)
-	}
-
-	if w := do(t, server(AccountIDSource{Unique: true}), http.MethodGet, PathSession, ""); w.Code != http.StatusServiceUnavailable {
+	if w := do(t, s, http.MethodGet, PathSession, ""); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("session without a named attribute: %d", w.Code)
 	}
 
 	d.names = "uid"
 
-	for _, s := range []*Server{both, server(AccountIDSource{Unique: true})} {
-		if now := sessionJSON(t, s); !reflect.DeepEqual(was, now) {
-			t.Errorf("session with the named attribute: %+v -> %+v", was, now)
-		}
+	if got := sessionJSON(t, s).PrimaryAccounts[CapMail]; got != uidTest {
+		t.Errorf("account id %q", got)
 	}
 }
 

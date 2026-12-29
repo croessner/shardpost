@@ -81,12 +81,6 @@ type JMAP struct { //nolint:dupl // a configuration section is a list of tagged 
 	// a new id, unless the values are the same: see "Account ids" in
 	// docs/jmap.md first.
 	AccountID string `mapstructure:"account_id" env:"JMAP_ACCOUNT_ID" validate:"omitempty,oneof=account unique_user_id"`
-	// AccountIDAttribute names the attribute of the authentication result
-	// that holds the account id for a backend that does not name it
-	// itself. With account_id unique_user_id it counts only then, with an
-	// empty account_id it always does. Exactly one valid, unique and
-	// lasting value per account.
-	AccountIDAttribute string `mapstructure:"account_id_attribute" env:"JMAP_ACCOUNT_ID_ATTRIBUTE"`
 	// MaxSharedAccounts bounds how many accounts of other users (owners
 	// who share a mailbox with the user) the session resource lists; 0
 	// takes the built-in default. The public folders are one account

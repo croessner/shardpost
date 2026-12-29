@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"shardpost/internal/config"
-	"shardpost/internal/jmap"
 )
 
 // TestLongestConversation: the defaults (30 s steps, 50 MiB) stay below
@@ -36,32 +35,29 @@ func TestJMAPQuotaWarnings(t *testing.T) {
 	}
 }
 
-// TestCheckAccountIDs: the account id settings that contradict each other,
-// and those no backend can serve, end the start.
+// TestCheckAccountIDs: ids from the authentication backend end the start
+// with a backend that delivers none.
 func TestCheckAccountIDs(t *testing.T) {
 	for _, c := range []struct {
-		backend, id, attribute string
-		want                   jmap.AccountIDSource
-		ok                     bool
+		backend, id string
+		unique, ok  bool
 	}{
-		{"static", "", "", jmap.AccountIDSource{}, true},
-		{"static", "account", " ", jmap.AccountIDSource{}, true},
-		{"static", "unique_user_id", "", jmap.AccountIDSource{Unique: true}, false},
-		{"static", "", "uid", jmap.AccountIDSource{Attribute: "uid"}, false},
-		{"nauthilus", "account", "uid", jmap.AccountIDSource{Attribute: "uid"}, false},
-		{"nauthilus", "", "uid", jmap.AccountIDSource{Attribute: "uid"}, true},
-		{"nauthilus", "unique_user_id", "", jmap.AccountIDSource{Unique: true}, true},
-		{"nauthilus", "unique_user_id", "uid", jmap.AccountIDSource{Unique: true, Attribute: "uid"}, true},
+		{"static", "", false, true},
+		{"static", "account", false, true},
+		{"static", "unique_user_id", true, false},
+		{"nauthilus", "", false, true},
+		{"nauthilus", "account", false, true},
+		{"nauthilus", "unique_user_id", true, true},
 	} {
 		settings := &config.Config{}
-		settings.Server.AuthBackend, settings.JMAP.AccountID, settings.JMAP.AccountIDAttribute = c.backend, c.id, c.attribute
+		settings.Server.AuthBackend, settings.JMAP.AccountID = c.backend, c.id
 
 		if err := checkAccountIDs(settings); (err == nil) != c.ok {
 			t.Errorf("%+v: %v", c, err)
 		}
 
-		if got := accountIDSource(settings.JMAP); got != c.want {
-			t.Errorf("%+v: %+v", c, got)
+		if got := uniqueAccountID(settings.JMAP); got != c.unique {
+			t.Errorf("%+v: %v", c, got)
 		}
 	}
 }

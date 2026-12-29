@@ -90,7 +90,7 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 		VacationResponse: settings.SMTP.Addr != "",
 		Autocreate:       autocreate(settings.Server.Autocreate),
 		Shard:            jmap.ShardGate{Attribute: strings.TrimSpace(settings.JMAP.ShardAttribute), Value: strings.TrimSpace(settings.JMAP.Shard)},
-		AccountID:        accountIDSource(settings.JMAP),
+		UniqueAccountID:  uniqueAccountID(settings.JMAP),
 		// The scripts ManageSieve manages, compiled as ManageSieve does.
 		Sieve: &jmap.SieveOptions{Config: srv.sieveConfig, GlobalScripts: settings.Sieve.GlobalDir},
 		// The accounts other namespaces share, switched like the IMAP
@@ -111,24 +111,16 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 	return nil
 }
 
-// accountIDSource maps the account id settings.
-func accountIDSource(c config.JMAP) jmap.AccountIDSource {
-	return jmap.AccountIDSource{Unique: c.AccountID == config.AccountIDUnique, Attribute: strings.TrimSpace(c.AccountIDAttribute)}
-}
+// uniqueAccountID reports whether account ids come from the authentication
+// backend.
+func uniqueAccountID(c config.JMAP) bool { return c.AccountID == config.AccountIDUnique }
 
-// checkAccountIDs refuses account id settings that contradict each other,
-// and an id no backend delivers: every login would fail.
+// checkAccountIDs refuses account ids no backend delivers: every login
+// would fail.
 func checkAccountIDs(settings *config.Config) error {
-	source := accountIDSource(settings.JMAP)
-
-	switch {
-	case source == jmap.AccountIDSource{}:
-		return nil
-	case settings.JMAP.AccountID == config.AccountIDAccount:
-		return fmt.Errorf("jmap.account_id account and jmap.account_id_attribute exclude each other")
-	case !strings.EqualFold(settings.Server.AuthBackend, "nauthilus"):
-		return fmt.Errorf("jmap.account_id unique_user_id and jmap.account_id_attribute need server.auth_backend nauthilus: " +
-			"another backend delivers no attributes")
+	if uniqueAccountID(settings.JMAP) && !strings.EqualFold(settings.Server.AuthBackend, "nauthilus") {
+		return fmt.Errorf("jmap.account_id unique_user_id needs server.auth_backend nauthilus: " +
+			"another backend names no unique user id")
 	}
 
 	return nil
@@ -255,7 +247,7 @@ func pushAuth(ctx context.Context, log *slog.Logger, settings *config.Config, kv
 		return nil, nil, err
 	}
 
-	if !settings.JMAP.Push.CheckAccounts && accountIDSource(settings.JMAP) == (jmap.AccountIDSource{}) {
+	if !settings.JMAP.Push.CheckAccounts && !uniqueAccountID(settings.JMAP) {
 		return nil, func() {}, nil
 	}
 
@@ -342,7 +334,7 @@ func pushWorkerOptions(settings *config.Config, store *cephstore.Store) jmap.Wor
 		Poll:     sec(c.PollSeconds),
 		// The shared accounts, built as the front-ends build them.
 		Sharing:          jmapSharing(settings),
-		AccountID:        accountIDSource(settings.JMAP),
+		UniqueAccountID:  uniqueAccountID(settings.JMAP),
 		MaxSharedWatches: int(c.MaxSharedWatches),
 		MaxWatches:       int(c.WorkerMaxWatches),
 		// The partitions.
