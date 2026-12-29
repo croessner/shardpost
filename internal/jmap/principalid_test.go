@@ -169,13 +169,68 @@ func TestPrincipalIDOfACL(t *testing.T) {
 
 	was := f.dir.lookups
 
-	if name, res := f.call(t, pAlice, "Mailbox/get", `{"properties":["shareWith"]}`); name != "error" || res["type"] != errServerUnavailable {
-		t.Errorf("%s %v", name, res)
+	with := f.shareOf(t, "Team")
+	if len(with) != 12 || with[idBob] == nil {
+		t.Errorf("Team is shared with %v", with)
 	}
 
 	// dave and far have cost two of the five.
 	if n := f.dir.lookups - was; n > 4 {
 		t.Errorf("%d lookups", n)
+	}
+
+	// An exact lookup has its own misses, and all entries can go.
+	if got := resultIDs(f.ok(t, pAlice, "Principal/query", `{"filter":{"email":"`+pErin+`"}}`)); len(got) != 1 {
+		t.Errorf("found by address: %v", got)
+	}
+
+	f.setTeam(t, pAlice, idAlice, `{"shareWith":null}`)
+
+	if acl := aclOf(t, f.alice, "Team"); len(acl) != 0 {
+		t.Errorf("the ACL is %v", acl)
+	}
+}
+
+// TestPrincipalIDFarOwner: an owner that shares from here has one id
+// everywhere, though its account is served on another shard.
+func TestPrincipalIDFarOwner(t *testing.T) {
+	f := newPrincipalIDs(t)
+
+	far, err := f.store.User(pFar)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(far.Close)
+	mustCreate(t, far, "Far")
+
+	for _, err := range []error{far.SetACL("Far", pAlice, "lr"), f.alice.SetACL("Team", pFar, "lr")} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if with := f.shareOf(t, "Team"); with[idFar] == nil {
+		t.Errorf("Team is shared with %v", with)
+	}
+
+	if got := resultIDs(f.ok(t, pAlice, "Principal/get", `{"ids":["`+idFar+`"]}`)); len(got) != 1 {
+		t.Errorf("principals %v", got)
+	}
+}
+
+// TestShareWithOtherID: a whole map with the id an entry had while its
+// account was not known keeps the entry.
+func TestShareWithOtherID(t *testing.T) {
+	f := newPrincipalIDs(t)
+
+	res := f.setTeam(t, pAlice, idAlice, `{"shareWith":{"`+goneID(pBob)+`":{"mayReadItems":true,"maySetSeen":true}}}`)
+	if res["notUpdated"].(map[string]any)[f.team] != nil {
+		t.Errorf("not updated: %v", res)
+	}
+
+	if acl := aclOf(t, f.alice, "Team"); len(acl) != 1 || acl[pBob] != "lrsp" {
+		t.Errorf("the ACL is %v", acl)
 	}
 }
 

@@ -407,6 +407,12 @@ func (s *Server) shareCheck(ctx context.Context, sess *session, a *account, acl 
 			return nil, directoryDown(sess, err)
 		}
 
+		// A client may still have the other id, of a time when the account
+		// was not known or not gone yet.
+		if gone := goneID(name); p.edits[id] == nil && p.edits[gone] != nil {
+			id = gone
+		}
+
 		has[id] = name
 
 		if p.replace && p.edits[id] == nil {

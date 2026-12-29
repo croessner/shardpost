@@ -867,13 +867,15 @@ restart, the client has to search again, or send the query and the
 An identifier in an ACL that has no account any more, one of another shard
 or without a usable id is shown with an id that begins with `_gone-` and names no
 account, so that a client can keep the entry or remove it; it is refused
-for a new entry. The id changes with that, but the state of the mailboxes
+for a new entry. A `shareWith` may name an entry by that id even while the
+account has one. The id changes with that, but the state of the mailboxes
 does not until the ACL changes. The ids of identifiers in ACLs come from
 the lookups described under [Account ids](#account-ids). These have the time
 limit given there instead of `jmap.max_principal_lookups` and carry no
-client address; an identifier that is no account here costs a miss and is
-not asked for again for 15 minutes. While an id cannot be read, or no miss
-is left, the Principal calls and a `Mailbox/get` of `shareWith` answer
+client address; an identifier that is no account here costs a miss of a
+second bucket of `jmap.principal_miss_per_minute` and is not asked for
+again for 15 minutes. While that bucket is empty, an identifier is shown as
+it was last known, or as having no account. While an id cannot be read, the Principal calls and a `Mailbox/get` of `shareWith` answer
 `serverUnavailable` (and a change of `shareWith` `serverFail`) rather than
 incomplete: a client that wrote back a map without somebody would take
 their rights away.
@@ -886,7 +888,7 @@ without regard to ASCII case. A query sorts by `name` or `email`
 others by name.
 
 Bounds: `jmap.max_principal_lookups` (default 5) lookups per API
-request, whatever calls make them — the same address twice counts once;
+request, whatever calls make them (but not for identifiers of ACLs) — the same address twice counts once;
 a query or a get beyond it is `requestTooLarge`, a `shareWith` beyond it
 `rateLimit`. A backend that cannot answer is `serverUnavailable` (for a
 `shareWith`, `serverFail`).

@@ -312,6 +312,8 @@ type Server struct {
 	noShardAttr sync.Once
 	// misses bounds the principal lookups that find nothing, per account.
 	misses *missBudget
+	// aclMisses is the same for the identifiers of ACLs.
+	aclMisses *missBudget
 	// found are the principals users found by their address.
 	found *foundPrincipals
 	// capLogged remembers the shared accounts already logged as cut at
@@ -368,7 +370,7 @@ func New(o Options) *Server {
 		inDown:   newLimiter("downloads", o.Limits.MaxConcurrentDownloads),
 		inEvents: newLimiter("event_sources", o.Limits.MaxEventSources),
 		closing:  make(chan struct{}), misses: newMissBudget(o.Principals.MissPerMinute),
-		found: newFoundPrincipals()}
+		aclMisses: newMissBudget(o.Principals.MissPerMinute), found: newFoundPrincipals()}
 
 	if o.Load.MaxConcurrentPerIP > 0 {
 		s.perIP = newLimiter("per_ip", o.Load.MaxConcurrentPerIP)

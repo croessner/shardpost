@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -182,8 +181,10 @@ func (s *session) ownView() model.User {
 //
 // Anything can be written into an ACL, so its identifiers are the same
 // oracle as an exact lookup (missBudget): one that turns out to be no
-// account here costs a miss, and is not asked for again as long as an id
-// would not be.
+// account here costs a miss, of a bucket of its own, and is not asked for
+// again as long as an id would not be. Without a miss left, an identifier
+// is what it was last known to be, or no account. That is never an error:
+// others can fill an ACL the user has to read.
 func (s *session) principalID(name string) (string, error) {
 	d := s.srv.ids
 
@@ -199,37 +200,60 @@ func (s *session) principalID(name string) (string, error) {
 		return id, nil
 	}
 
-	e, ok := d.settled(name)
-	if !ok {
-		if !s.srv.misses.allow(s.account) {
-			s.srv.logLookup(s, name, "refused: miss budget")
-
-			return "", fmt.Errorf("%w: %w", errIDUnread, errMissBudget)
-		}
-
-		id, err := s.idOf(name)
-		if err != nil && !noSuchID(err) {
+	e, fresh := d.settled(name)
+	if !fresh && s.srv.aclMisses.allow(s.account) {
+		var err error
+		if e, err = s.askPrincipal(name); err != nil {
 			return "", err
-		}
-
-		e = accountIDEntry{id: id, err: err, far: d.isFar(name)}
-
-		if err != nil || e.far {
-			s.srv.misses.miss(s.account)
-			s.srv.logLookup(s, name, lookupUnknown)
-		} else {
-			s.srv.logLookup(s, name, lookupFound)
 		}
 	}
 
 	id := e.id
-	if e.err != nil || e.far {
+	if id == "" || e.err != nil {
 		id = goneID(name)
+	} else if e.far {
+		// An account of another shard is none here, unless it still
+		// shares with the user from this one.
+		refs, _, err := model.ListSharedN(s.ownView(), name, 1)
+		if err != nil {
+			return "", err
+		}
+
+		if len(refs) == 0 {
+			id = goneID(name)
+		}
 	}
 
 	c.ids[name] = id
 
 	return id, nil
+}
+
+// askPrincipal asks the backend for the id of an ACL identifier. The entry
+// says why there is none; the error is that of a backend that cannot tell.
+func (s *session) askPrincipal(name string) (accountIDEntry, error) {
+	id, err := s.idOf(name)
+	if err != nil && !noSuchID(err) {
+		return accountIDEntry{}, err
+	}
+
+	e := accountIDEntry{id: id, err: err, far: s.srv.ids.isFar(name)}
+	result := lookupFound
+
+	switch {
+	case err != nil:
+		result = lookupUnknown
+	case e.far:
+		result = lookupForeign
+	}
+
+	if result != lookupFound {
+		s.srv.aclMisses.miss(s.account)
+	}
+
+	s.srv.logLookup(s, name, result)
+
+	return e, nil
 }
 
 // visibleSet is the principals a user sees without a lookup, in the order
@@ -253,7 +277,7 @@ func (s *Server) visiblePrincipals(sess *session) (*visibleSet, error) {
 	own := sess.ownView()
 
 	if s.o.Sharing.SharedPrefix != "" {
-		if err := s.sharingOwners(sess, own, cand); err != nil {
+		if err := s.sharingOwners(own, sess.account, cand); err != nil {
 			return nil, err
 		}
 	}
@@ -319,7 +343,7 @@ func (vs *visibleSet) fill(sess *session, names []string) error {
 // sharingOwners adds the owners who share mailboxes with the user — the
 // ones its pointers name that still have a pointer — as far as the
 // session resource looks for shared accounts.
-func (s *Server) sharingOwners(sess *session, own model.User, into map[string]bool) error {
+func (s *Server) sharingOwners(own model.User, login string, into map[string]bool) error {
 	for owner, steps := "", 0; steps < s.o.Sharing.MaxAccounts; steps++ {
 		next, ok, err := model.NextSharedOwner(own, owner)
 		if err != nil {
@@ -332,7 +356,7 @@ func (s *Server) sharingOwners(sess *session, own model.User, into map[string]bo
 
 		owner = next
 
-		if owner == sess.account || !isPrincipalName(owner) {
+		if owner == login || !isPrincipalName(owner) {
 			continue
 		}
 
@@ -341,19 +365,9 @@ func (s *Server) sharingOwners(sess *session, own model.User, into map[string]bo
 			return err
 		}
 
-		if len(refs) == 0 {
-			continue
+		if len(refs) > 0 {
+			into[owner] = true
 		}
-
-		// The owner of a shared account has its id, wherever the account
-		// is served now.
-		if sess.pcache().ids[owner], err = sess.noticeAccountID(owner); err != nil {
-			delete(sess.pcache().ids, owner)
-
-			return err
-		}
-
-		into[owner] = true
 	}
 
 	return nil
