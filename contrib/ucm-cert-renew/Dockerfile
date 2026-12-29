@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # ucm-cert-renew: a static binary on an empty base; runs as non-root.
-FROM golang:1.27 AS build
+FROM golang:1.27.5 AS build
 ENV CGO_ENABLED=0 GOFLAGS=-mod=vendor
 WORKDIR /src
 COPY go.mod go.sum ./
