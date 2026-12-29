@@ -152,7 +152,7 @@ func testGRPCLookup(t *testing.T, n *Nauthilus, fa *fakeAuthority) {
 	client := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 9), Port: 5555}
 
 	res, err := n.Lookup(context.Background(), "<Alias7@Example.ORG>", "lmtp", client)
-	if err != nil || res.Account != "alice@example.org" || fa.lookup.Method != "recipient_lookup" || fa.lookup.Username != "Alias7@example.org" {
+	if err != nil || res.Account != "alice@example.org" || res.UniqueUserIDField != "mailShard" || fa.lookup.Method != "recipient_lookup" || fa.lookup.Username != "Alias7@example.org" {
 		t.Fatalf("lookup: %v %v %+v", res, err, fa.lookup)
 	}
 }

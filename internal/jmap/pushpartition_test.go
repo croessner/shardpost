@@ -1191,6 +1191,10 @@ func shutdownSetup(t *testing.T) (*pushCluster, model.User, *shutdownTrail, *pus
 	other := c.start("w2")
 
 	awaitCond(t, testPatience, "w1 at 8 and w2 at 56", func() bool { return leaver.held() == 8 && other.held() == 56 })
+
+	// An account whose watcher starts after a delivery has no state to
+	// measure it against.
+	c.watchedAll(1)
 	trail.reset()
 
 	return c, u, trail, leaver, other

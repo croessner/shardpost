@@ -45,7 +45,7 @@ func fakeLookup(w http.ResponseWriter, user string) {
 		_, _ = w.Write([]byte(`{"error":"Temporary server problem, try again later"}`))
 	case strings.HasPrefix(strings.ToLower(user), "alias") || user == "alice@example.org":
 		w.Header().Set("Auth-User", "alice@example.org")
-		writeJSON(w, map[string]any{"ok": true, "account_field": "account", "attributes": map[string]any{"account": []string{"alice@example.org"}}})
+		writeJSON(w, map[string]any{"ok": true, "account_field": "account", "unique_user_id_field": "uid", "attributes": map[string]any{"account": []string{"alice@example.org"}}})
 	default:
 		w.Header().Set("Auth-Status", "Invalid login or password")
 		w.WriteHeader(403)
@@ -256,7 +256,7 @@ func testNauthilusLookup(t *testing.T, f *nauthilusFixture) {
 
 	// LMTP recipient lookup
 	res, err := f.n.Lookup(f.ctx, "<Alias1@Example.ORG>", "lmtp", f.client)
-	if err != nil || res.Account != "alice@example.org" {
+	if err != nil || res.Account != "alice@example.org" || res.UniqueUserIDField != "uid" {
 		t.Fatalf("lookup: %v %v", res, err)
 	}
 

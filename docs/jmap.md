@@ -2065,6 +2065,12 @@ but missing in the result is an error; the configured one does not replace
 it. With both settings, name the same attribute in both places: otherwise
 the ids change when the backend starts or stops naming one.
 
+Without `jmap.account_id_attribute`, a backend that names none leaves an
+account without an id: it cannot log in over JMAP (503), its shared folders
+are left out, and nothing is pushed for it. The backend has to name the
+attribute for lookups without a password as well; the ids of accounts that
+share folders come from those.
+
 An update of ShardPost changes no ids: `unique_user_id` has to be chosen.
 
 The attribute has to hold exactly one value per account that is a valid

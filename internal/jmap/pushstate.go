@@ -30,6 +30,9 @@ type pushSeen struct {
 	Shared map[string]map[string]string `json:"shared,omitempty"`
 	Ack    map[string]pushAck           `json:"ack,omitempty"`
 	Epoch  uint64                       `json:"epoch,omitempty"`
+	// IDs reports that every account in Shared goes by an id of the
+	// backend; without it, some may go by their name.
+	IDs bool `json:"ids,omitempty"`
 }
 
 // pushAck is where one subscription stands: the account position and
@@ -91,7 +94,7 @@ func mergeSeen(cur *pushSeen, mine pushSeen, live map[string]bool) (pushSeen, bo
 
 	out := mine
 	if cur.Seq > mine.Seq {
-		out.Seq, out.Digest, out.Shared = cur.Seq, cur.Digest, cur.Shared
+		out.Seq, out.Digest, out.Shared, out.IDs = cur.Seq, cur.Digest, cur.Shared, cur.IDs
 	}
 
 	out.Ack = mergeAcks(cur.Ack, mine.Ack, live)

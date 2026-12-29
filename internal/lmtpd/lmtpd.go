@@ -56,7 +56,7 @@ const (
 // the bytes arrive. Messages with long lines exist, and the server before
 // this one has accepted them, so the bound only keeps a peer from filling
 // the memory with a command.
-const maxLineLength = 8 << 20
+const maxLineLength = 1 << 20
 
 // NewServer builds an LMTP server on addr. tlsConfig enables STARTTLS;
 // insecureAuth allows the service AUTH before STARTTLS.

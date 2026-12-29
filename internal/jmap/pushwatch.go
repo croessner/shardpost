@@ -165,9 +165,12 @@ type follow struct {
 	// unsettled are the shared states last saved, kept while an account
 	// cannot be read: until then nobody knows which of them are gone.
 	unsettled map[string]map[string]string
-	views     *views
-	ack       map[string]pushAck
-	epoch     uint64
+	// named: some of unsettled may go by the name of the account, from
+	// before the ids came from the backend.
+	named bool
+	views *views
+	ack   map[string]pushAck
+	epoch uint64
 	// pending is subscription id -> account -> type -> state.
 	pending map[string]map[string]map[string]string
 	// dirty asks for a save before the first round (a new subscription
@@ -221,6 +224,7 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 		// What changed in the shared accounts while no worker watched.
 		f.missed = changedStates(seen.Shared, f.shared.all())
 		f.unsettled = seen.Shared
+		f.named = w.srv.ids != nil && !seen.IDs
 	}
 
 	f.rebuildPending(u, svc.subsOf(account), seen.Shared)
@@ -332,7 +336,8 @@ func (w *worker) saveState(u model.User, account string, f *follow, svc *partiti
 		live[rec.ID] = true
 	}
 
-	mine := pushSeen{Seq: f.last, Digest: f.digest, Shared: f.states(), Epoch: f.epoch, Ack: map[string]pushAck{}}
+	mine := pushSeen{Seq: f.last, Digest: f.digest, Shared: f.states(), Epoch: f.epoch, Ack: map[string]pushAck{},
+		IDs: w.srv.ids != nil && (f.unsettled == nil || !f.named)}
 	if mine.Shared == nil {
 		mine.Shared = map[string]map[string]string{}
 	}
@@ -390,6 +395,18 @@ func (f *follow) states() map[string]map[string]string {
 	return out
 }
 
+// leftOver reports whether the record holds accounts, not settled yet, that
+// are not among those of now.
+func (f *follow) leftOver() bool {
+	for id := range f.unsettled {
+		if _, ok := f.shared.accts[id]; !ok && id != f.shared.sess.personalID() {
+			return true
+		}
+	}
+
+	return false
+}
+
 // adopt takes a stored record of a higher epoch over: its state and
 // acknowledgements whole, and the backlog built from them.
 func (f *follow) adopt(u model.User, subs []*pushRecord, seen *pushSeen) {
@@ -436,7 +453,7 @@ func (w *worker) pushChanges(ctx context.Context, u model.User, account string, 
 	svc *partitionService, woke time.Time,
 ) roundResult {
 	subs := svc.subsOf(account)
-	before, open := f.last, f.unsettled != nil
+	before, open := f.last, f.leftOver()
 
 	changed, rollback := w.collect(u, account, f, full)
 	if rollback {
@@ -465,7 +482,8 @@ func (w *worker) pushChanges(ctx context.Context, u model.User, account string, 
 		}
 	}
 
-	// Settling changes what is saved, though not the digest.
+	// Settling takes what is left over out of the record; the digest does
+	// not show that.
 	res.moved = f.last != before || digest != f.digest || open && f.unsettled == nil
 	f.digest = digest
 
@@ -581,10 +599,11 @@ func (f *follow) settle() map[string]map[string]string {
 	gone := goneStates(f.unsettled, f.shared.all())
 	f.unsettled = nil
 
-	// Saved under its name, from before the ids came from the backend: the
-	// account is still there.
-	for _, t := range f.shared.accts {
-		delete(gone, t.a.owner)
+	// Saved under its name: the account is still there.
+	if f.named {
+		for _, t := range f.shared.accts {
+			delete(gone, t.a.owner)
+		}
 	}
 
 	return gone

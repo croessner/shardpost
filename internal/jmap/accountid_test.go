@@ -548,7 +548,7 @@ func TestAccountIDPushOutage(t *testing.T) {
 	late := newSharedPush(f.s, sess, sp.hub, 9)
 	defer late.close()
 
-	fo := &follow{shared: late, unsettled: map[string]map[string]string{uidAlice: saved[uidAlice], "left": {typeEmail: "1"},
+	fo := &follow{shared: late, named: true, unsettled: map[string]map[string]string{uidAlice: saved[uidAlice], "left": {typeEmail: "1"},
 		"alice": {typeEmail: "1"}}} // from before the switch
 
 	if got := changedStates(saved, late.all()); len(got) != 0 || late.accts[uidAlice] != nil || fo.settle() != nil {
@@ -586,8 +586,20 @@ func checkUnsettled(t *testing.T, fo *follow) {
 		t.Errorf("settled with %v", got)
 	}
 
-	if got := fo.states(); got["left"] != nil {
+	if got := fo.states(); got["left"] != nil || fo.leftOver() {
 		t.Errorf("states to save once settled: %v", got)
+	}
+
+	// With every id from the backend, one that reads like the name of an
+	// account that stays is still the id of one that went.
+	fo.named, fo.unsettled = false, map[string]map[string]string{"alice": {typeEmail: "1"}}
+
+	if !fo.leftOver() {
+		t.Error("nothing left over")
+	}
+
+	if got := fo.settle(); len(got) != 1 || got["alice"][typeEmail] != stateRevoked {
+		t.Errorf("settled ids with %v", got)
 	}
 }
 
@@ -874,5 +886,53 @@ func TestAccountIDMoved(t *testing.T) {
 
 	if got, res := call("alice-new"); got == "error" || res["accountId"] != "alice-new" {
 		t.Errorf("the id alice has: %s %v", got, res)
+	}
+
+	// bob, who shares with the user too, gets the id alice had.
+	if err := f.bob.SetACL("Everyone", "test", "lr"); err != nil {
+		t.Fatal(err)
+	}
+
+	d.set("bob", uidAlice)
+	f.s.ids.forget("bob")
+
+	got, res := call(uidAlice)
+	if list, _ := res["list"].([]any); got == "error" || len(list) != 1 || list[0].(map[string]any)["name"] != "Everyone" {
+		t.Errorf("the id that is bob's now: %s %v", got, res)
+	}
+}
+
+// TestAccountIDSettledOnce: a watcher that finds an account gone reports
+// it and asks for one save; one that finds nothing new asks for none.
+func TestAccountIDSettledOnce(t *testing.T) {
+	f := newSharing(t, withIDs(newUIDDirectory()))
+	w := &worker{srv: f.s, o: WorkerOptions{Store: f.store, Log: f.s.o.Log}}
+
+	sess := &session{account: "test", id: uidTest, user: f.test, own: f.test, srv: f.s, views: &views{store: f.store}, log: f.s.o.Log}
+	defer sess.views.close()
+
+	sp := newSharedPush(f.s, sess, nil, 0)
+	defer sp.close()
+
+	last, err := f.test.AccountState()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, left := range map[string]bool{"account gone": true, "nothing new": false} {
+		fo := &follow{shared: sp, last: last, digest: sp.digest(), unsettled: sp.all(), views: sess.views}
+		if left {
+			fo.unsettled["left"] = map[string]string{typeEmail: "1"}
+		}
+
+		svc := &partitionService{}
+
+		if res := w.pushChanges(t.Context(), f.test, "test", fo, true, svc, time.Now()); res.moved != left {
+			t.Errorf("%s: moved %v", name, res.moved)
+		}
+
+		if res := w.pushChanges(t.Context(), f.test, "test", fo, true, svc, time.Now()); res.moved || fo.states()["left"] != nil {
+			t.Errorf("%s: the second round moved %v, states %v", name, res.moved, fo.states())
+		}
 	}
 }
