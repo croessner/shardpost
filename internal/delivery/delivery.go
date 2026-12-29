@@ -294,7 +294,12 @@ func (r *run) calendar(stored []Stored) {
 	}
 
 	r.svc.Calendar.Delivered(r.req.Account, r.req.Raw, func() bool {
-		junk, _ := mailboxWithUse(r.u, `\Junk`)
+		boxes, err := r.u.ListMailboxes()
+		if err != nil {
+			return false
+		}
+
+		junk, _ := withUse(boxes, `\Junk`)
 		public := r.svc.PublicPrefix
 
 		return slices.ContainsFunc(stored, func(s Stored) bool {

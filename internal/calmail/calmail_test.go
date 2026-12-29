@@ -83,6 +83,11 @@ func TestAuthenticated(t *testing.T) {
 		{[]string{"mx.example.net; dmarc=fail header.from=example.org"}, false},
 		{[]string{"mx.example.net; dmarc=pass header.from=example.org", "mx.example.net; dmarc=fail header.from=example.org"}, false},
 		{[]string{"mx.example.net; none"}, false},
+		// Names that another reader may not take for this one.
+		{[]string{`mx.exa"mple.net"; dmarc=pass header.from=example.org`}, false},
+		{[]string{`"mx.example.net"; dmarc=pass header.from=example.org`}, false},
+		{[]string{`(x) mx.example.net; dmarc=pass header.from=example.org`}, false},
+		{[]string{`mx.example.network; dmarc=pass header.from=example.org`}, false},
 		// Text of the sender inside a comment or a quoted string.
 		{[]string{`mx.example.net; spf=fail reason="; dmarc=pass header.from=example.org"`}, false},
 		{[]string{`mx.example.net; spf=fail (; dmarc=pass header.from=example.org)`}, false},
@@ -92,6 +97,25 @@ func TestAuthenticated(t *testing.T) {
 		if got := dmarcPass(c.results, "mx.example.net", "example.org"); got != c.want {
 			t.Errorf("%q: %v", c.results, got)
 		}
+	}
+}
+
+// TestHeaderOtherwise believes nothing where a mail server may have seen
+// the end of the header before the fields that count.
+func TestHeaderOtherwise(t *testing.T) {
+	const fields = "Authentication-Results: mx.example.net;\r\n dmarc=pass header.from=example.org\r\nFrom: ann@example.org\r\n"
+
+	for before, want := range map[string]bool{"": true, "Subject: x\r\n": true, "Subject: x\r\n: nothing\r\n": false, " folded: x\r\n": false} {
+		m := Extract(invitation(before+fields, "text/calendar; method=REQUEST", event), "mx.example.net")
+		if (m != nil && m.Authenticated) != want {
+			t.Errorf("%q: %+v", before, m)
+		}
+	}
+
+	m := Extract(invitation("Authentication-Results: mx.example.net; dmarc=pass header.from=example.org\r\nFrom: \"ann@example.com \"@example.org\r\n",
+		"text/calendar; method=REQUEST", event), "mx.example.net")
+	if m == nil || m.From != "" || m.Authenticated {
+		t.Errorf("an address that needs quotes: %+v", m)
 	}
 }
 

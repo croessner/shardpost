@@ -899,9 +899,12 @@ calendar server must know whether the message really comes from that
 domain. It does when an `Authentication-Results` field (RFC 8601) of the
 server `calendar.authserv_id` says `dmarc=pass` with `header.from` equal to
 the domain of the only address in `From`, and no field of that server says
-anything else about DMARC. **The mail server in front of ShardPost must
+anything else about DMARC. The field must begin with the bare name, without
+quotes or a comment, and the header must hold nothing but fields. **The mail server in front of ShardPost must
 remove such fields that arrive from outside under its own name**, as RFC
-8601 section 5 demands. If it does not, leave the key empty. Then no
+8601 section 5 demands. This holds for every instance that delivers to
+ShardPost, also one that takes mail from logged-in users, because these can
+write such fields too. If one of them does not, leave the key empty. Then no
 message counts as authenticated, and SyncBinder enters only what it sent
 itself.
 

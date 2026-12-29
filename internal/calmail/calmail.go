@@ -15,6 +15,7 @@
 package calmail
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"time"
@@ -77,12 +78,12 @@ func Extract(raw []byte, authserv string) *Message {
 	}
 
 	list := mailmeta.ParseAddressList(from[0])
-	if len(list) != 1 || list[0].Mailbox == "" || list[0].Host == "" {
-		return m
+	if len(list) != 1 || list[0].Mailbox == "" || list[0].Host == "" || strings.ContainsAny(list[0].Mailbox, "@ \t\"\\<>") {
+		return m // also an address that reads as another one without its quotes
 	}
 
 	m.From = list[0].Mailbox + "@" + list[0].Host
-	m.Authenticated = authserv != "" && dmarcPass(root.Header.Values("Authentication-Results"), authserv, list[0].Host)
+	m.Authenticated = authserv != "" && wellFormed(raw) && dmarcPass(root.Header.Values("Authentication-Results"), authserv, list[0].Host)
 
 	return m
 }
@@ -119,20 +120,52 @@ func hasMethod(text string) bool {
 	return false
 }
 
+// wellFormed reports whether every line of a header is a field or
+// continues one. A mail server may take the first other line for the
+// end of the header, and then has not looked at the fields after it.
+func wellFormed(raw []byte) bool {
+	first := true
+
+	for line := range bytes.Lines(raw) {
+		if len(bytes.TrimRight(line, "\r\n")) == 0 {
+			return true
+		}
+
+		if folded := line[0] == ' ' || line[0] == '\t'; folded && first || !folded && bytes.IndexByte(line, ':') <= 0 {
+			return false
+		}
+
+		first = false
+	}
+
+	return true
+}
+
+// claims reports whether a field begins with the bare name of a server.
+// Another spelling, with quotes or a comment, is not believed: the
+// server that removes such fields may read it in another way.
+func claims(field, authserv string) bool {
+	field = strings.TrimLeft(field, " \t\r\n")
+	if len(field) < len(authserv) || !strings.EqualFold(field[:len(authserv)], authserv) {
+		return false
+	}
+
+	rest := field[len(authserv):]
+
+	return rest == "" || strings.IndexByte(" \t\r\n;", rest[0]) >= 0
+}
+
 // dmarcPass reports whether the server authserv found that the message
 // passes DMARC for domain, and nothing else about DMARC.
 func dmarcPass(fields []string, authserv, domain string) bool {
 	pass := false
 
 	for _, f := range fields {
-		parts := splitResults(f)
-
-		id := strings.Fields(parts[0])
-		if len(id) == 0 || !strings.EqualFold(id[0], authserv) {
+		if !claims(f, authserv) {
 			continue
 		}
 
-		for _, p := range parts[1:] {
+		for _, p := range splitResults(f)[1:] {
 			words := strings.Fields(p)
 			if len(words) == 0 {
 				continue

@@ -201,6 +201,10 @@ func mailboxWithUse(u model.User, use string) (string, bool) {
 		return "", false
 	}
 
+	return withUse(boxes, use)
+}
+
+func withUse(boxes []model.Mailbox, use string) (string, bool) {
 	for _, b := range boxes {
 		for _, su := range b.SpecialUse {
 			if strings.EqualFold(su, use) {
