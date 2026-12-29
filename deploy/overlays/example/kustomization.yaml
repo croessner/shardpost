@@ -20,8 +20,8 @@ components:
   - ../../components/jmap-push
 images:
   - name: docker.io/chrroessner/shardpost
-    newTag: 0.56.1
-    digest: sha256:6ab4a9e6eb51517c9ef0215c9f8655f175e93f7adf27c29a12c4d27972854469
+    newTag: 0.57.0
+    digest: sha256:68ef72a8185d0eafcb38e2c3e53648dfcdbf512e4d695ef128ef8b1490e12277
 configMapGenerator:
   - name: shardpost-server-config
     namespace: shardpost
