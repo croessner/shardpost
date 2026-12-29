@@ -32,6 +32,11 @@ type session struct {
 	srv    *Server
 	// remote is the client's IP address, for the relay (XCLIENT ADDR).
 	remote string
+	// authorization is the Authorization field of the request, kept only
+	// for a file service (Options.Files), and ctx the request's context
+	// for asking it.
+	authorization string
+	ctx           context.Context //nolint:containedctx // a session lives as long as its request
 	// releaseAddress gives the request's slot of the bound per client
 	// address back early (an event source, which stays open for hours,
 	// does that once it holds its own slot); calling it again is a no-op.
@@ -160,9 +165,19 @@ func (s *Server) authenticated(next func(http.ResponseWriter, *http.Request)) ht
 
 		ctx := context.WithValue(r.Context(), ctxKey{}, &session{account: res.Account, id: id, user: u, own: u, limits: s.o.Limits, srv: s, remote: clientIP(r), releaseAddress: release,
 			log: s.o.Log.With("account", res.Account), auth: res, views: others,
-			principals: &principalCache{}})
+			principals: &principalCache{}, authorization: s.forwarded(r), ctx: r.Context()})
 		next(w, r.WithContext(ctx))
 	}
+}
+
+// forwarded is the Authorization field of a request if there is a server
+// to pass it on to.
+func (s *Server) forwarded(r *http.Request) string {
+	if s.o.Files == nil {
+		return ""
+	}
+
+	return r.Header.Get("Authorization")
 }
 
 // openAccount is the account id and the store view of the authenticated

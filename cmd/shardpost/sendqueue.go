@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"shardpost/internal/calmail"
 	"shardpost/internal/cephstore"
 	"shardpost/internal/config"
 	"shardpost/internal/extprograms"
@@ -28,6 +29,9 @@ import (
 type background struct {
 	imapSieve *imapsieve.Engine
 	sendq     *sendqueue.Service
+	// calendar queues the messages for the calendar server (nil without
+	// calendar.url).
+	calendar *calmail.Service
 	// jobs is the job manager (nil without the job system), learning the
 	// learning queue (nil without one): what the admin API administers.
 	jobs     *jobs.Manager
@@ -80,6 +84,11 @@ func startBackground(ctx context.Context, log *slog.Logger, settings *config.Con
 
 	b.sendq, b.stops = sendq, append(b.stops, stopSendq)
 
+	if err := b.startCalendar(ctx, log, settings, store, run); err != nil {
+		b.stop()
+		return nil, err
+	}
+
 	if err := b.startJobs(ctx, log, settings, store, run); err != nil {
 		b.stop()
 		return nil, err
@@ -107,7 +116,7 @@ func (b *background) startJobs(ctx context.Context, log *slog.Logger, settings *
 		return nil
 	}
 
-	mgr, jobsKV, err := newJobsManager(log, settings, store, learning, b.sendq)
+	mgr, jobsKV, err := newJobsManager(log, settings, store, learning, b)
 	if err != nil {
 		return err
 	}
@@ -216,6 +225,54 @@ func warnNoRunner(log *slog.Logger, kv *cephstore.AdminKV) {
 
 	log.Warn("workers.run is false and no job runner (shardpost runner) or server with workers is registered: "+
 		"jobs, learning and delayed sending wait until one runs", "event", "no_runner")
+}
+
+// startCalendar opens the queue of the messages for the calendar server
+// and, with run, hands them over in this process.
+func (b *background) startCalendar(ctx context.Context, log *slog.Logger, settings *config.Config, store *cephstore.Store, run bool) error {
+	c := settings.Calendar
+	if !c.Enabled() {
+		return nil
+	}
+
+	client, err := calmail.NewClient(c.URL, c.Token, c.CA, sec(c.TimeoutSeconds))
+	if err != nil {
+		return err
+	}
+
+	kv, err := store.AdminKV()
+	if err != nil {
+		return fmt.Errorf("calendar queue: admin store: %w", err)
+	}
+
+	svc, err := calmail.New(calmail.Options{KV: kv, Server: client, Authserv: c.AuthservID, MaxBytes: int(c.MaxBytes),
+		RetryFor: sec(c.RetrySeconds), Log: log.With("component", "calendar")})
+	if err != nil {
+		kv.Close()
+		return err
+	}
+
+	b.calendar, b.stops = svc, append(b.stops, kv.Close)
+
+	if !run {
+		return nil
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		svc.Run(ctx)
+	}()
+
+	b.stops = append(b.stops, func() {
+		cancel()
+		<-done
+	})
+
+	return nil
 }
 
 // startSubmissionQueue opens the delayed submission queue (scaling plan

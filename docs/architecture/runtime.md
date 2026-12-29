@@ -121,6 +121,13 @@ status) and in the shared delivery service
 rollback, relay helpers), which the local delivery of the
 [Admin API](../admin-api.md) uses as well.
 
+With `calendar.url` set, a stored message about an event leaves its
+calendar part in a due queue before the delivery is confirmed. A worker
+hands it to the calendar server afterwards
+([internal/calmail](../../internal/calmail/calmail.go),
+[configuration](../configuration.md#calendar-server-calendar)). An error
+there is logged and never fails the delivery.
+
 ## Events and learning jobs
 
 ![Learning job states](../diagrams/learning.svg)

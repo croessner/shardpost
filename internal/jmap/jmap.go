@@ -172,6 +172,9 @@ type Options struct {
 	Principals PrincipalOptions
 	// Load configures how the front-end meets its limits.
 	Load LoadOptions
+	// Files, when set, is another JMAP server whose blobs a new message
+	// may refer to.
+	Files *FileService
 }
 
 // LoadOptions configure what happens at a limit: how long a request

@@ -174,7 +174,7 @@ func adminClients(cs []config.AdminClient) (clients, scopes map[string][]string,
 // manager over an admin store of its own (closed by the caller after
 // the manager stopped), for a server's background or a runner pod.
 func newJobsManager(log *slog.Logger, settings *config.Config, store *cephstore.Store, learning *learnindex.Queue,
-	sendq *sendqueue.Service,
+	b *background,
 ) (*jobs.Manager, *cephstore.AdminKV, error) {
 	kv, err := store.AdminKV()
 	if err != nil {
@@ -194,8 +194,12 @@ func newJobsManager(log *slog.Logger, settings *config.Config, store *cephstore.
 		return nil, nil, err
 	}
 
-	if sendq != nil {
-		env.Submissions = sendq
+	if b.sendq != nil {
+		env.Submissions = b.sendq
+	}
+
+	if b.calendar != nil {
+		env.Calendar = b.calendar
 	}
 
 	// The fts_due worker reshards the accounts the writers queued.

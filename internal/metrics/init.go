@@ -28,6 +28,7 @@ const (
 	FeatureJobs              = "jobs"
 	FeatureLearning          = "learning"
 	FeatureDelayedSubmission = "delayed_submission"
+	FeatureCalendar          = "calendar"
 	FeatureScrubShadow       = "scrub_shadow"
 	FeatureScrubListing      = "scrub_listing"
 	FeaturePurgeListing      = "purge_listing"
@@ -65,6 +66,10 @@ type Features struct {
 	// that sends them.
 	DelayedOffered    bool
 	DelayedSubmission bool
+	// Calendar: messages about events go to a calendar server
+	// (calendar.url); a server queues them, a process with workers hands
+	// them over.
+	Calendar bool
 	// ScrubShadow: scrubs compare the listing with the intents
 	// (scrub.orphan_source shadow). ScrubListing: scrubs list at all
 	// (shadow or listing). PurgeListing: purges list (purge.listing).
@@ -112,6 +117,14 @@ func Init(f Features) {
 	if f.Jobs {
 		initJobs(f)
 		initRuns()
+	}
+
+	if f.Calendar && f.Server {
+		each(CalendarMessages.WithLabelValues, "queued", "too_large", "error")
+	}
+
+	if f.Calendar && f.Workers {
+		each(CalendarMessages.WithLabelValues, "entered", "updated", "ignored", "refused", "retried", "given_up", "error")
 	}
 
 	if f.DelayedOffered {

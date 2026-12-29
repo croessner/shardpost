@@ -377,6 +377,15 @@ func blobContent(sess *session, ref string, limit int64) ([]byte, error) {
 		return nil, model.ErrNoBlob
 	}
 
+	if sess.srv != nil && sess.srv.o.Files.serves(id) {
+		return serviceBlob(sess, id, limit)
+	}
+
+	return storedBlob(sess, blobs, id, limit)
+}
+
+// storedBlob is blobContent for a blob of this server.
+func storedBlob(sess *session, blobs model.Blobs, id string, limit int64) ([]byte, error) {
 	// In a shared account the blob store is the owner's, and it holds
 	// more than the user may read: messages in mailboxes without r,
 	// uploads, the owner's scripts. Only a message the user can read

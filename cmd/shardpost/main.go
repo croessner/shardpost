@@ -592,6 +592,15 @@ func logFTSLayout(log *slog.Logger, settings *config.Config, store *cephstore.St
 	}
 }
 
+// use gives the listeners what the background workers share with them.
+func (srv *servers) use(bg *background) {
+	if bg.calendar != nil {
+		srv.delivery.Calendar = bg.calendar
+	}
+
+	srv.sendq, srv.kv, srv.jobs, srv.learning = bg.sendq, bg.kv, bg.jobs, bg.learning
+}
+
 // serve starts all listeners and blocks until a signal or a fatal listener
 // error, then drains.
 func serve(ctx context.Context, log *slog.Logger, settings *config.Config, store *cephstore.Store,
@@ -627,7 +636,7 @@ func serve(ctx context.Context, log *slog.Logger, settings *config.Config, store
 	defer bg.stop()
 
 	srv := newServers(log, settings, store, authn, tlsCfg, bg.imapSieve, programs, sieveCfg)
-	srv.sendq, srv.kv, srv.jobs, srv.learning = bg.sendq, bg.kv, bg.jobs, bg.learning
+	srv.use(bg)
 
 	logRelay(log, settings)
 	serveMetrics(settings, bg, programs, cache != nil, quotaSvc != nil)

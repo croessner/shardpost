@@ -472,7 +472,7 @@ and [batches over all accounts](admin-api.md#batches-over-all-accounts).
 
 | Key | Env | Default | Meaning |
 | --- | --- | --- | --- |
-| `workers.run` | `WORKERS_RUN` | true | this server runs the background workers beside its listeners: the job runner with the expiry and `fts_due` workers, the upload expiry, the delayed submission worker and the learning worker. `false` makes it a front-end in a deployment with job runner pods (`shardpost runner`, 0.52.0): it keeps the jobs API, the registration, the auth flush and every writer of the queues (learning `Put` and notify, job submit and notify, uploads, `fts_due`, submissions, push subscriptions) and runs no worker |
+| `workers.run` | `WORKERS_RUN` | true | this server runs the background workers beside its listeners: the job runner with the expiry and `fts_due` workers, the upload expiry, the delayed submission worker, the calendar worker and the learning worker. `false` makes it a front-end in a deployment with job runner pods (`shardpost runner`, 0.52.0): it keeps the jobs API, the registration, the auth flush and every writer of the queues (learning `Put` and notify, job submit and notify, uploads, `fts_due`, submissions, push subscriptions) and runs no worker |
 
 `workers.run` is the switch of the topology; `jmap.submission.delayed.worker`
 switches one worker inside a process that runs workers. `workers.run:
@@ -867,6 +867,65 @@ step timeout more per recipient when the relay is that slow for each.
 `sending_timeout_seconds` has to stay above it; a server warns at
 startup when it does not (counting no recipients). A conversation that
 outlasts it is reported as unknown, never sent twice.
+
+### Calendar server (`calendar`)
+
+A calendar server such as SyncBinder can enter invitations, changes,
+cancellations and answers that arrive by mail (iMIP, RFC 6047). ShardPost
+hands it the calendar part of each such message after the delivery. The
+message lies in the mailbox as ever, and the calendar server cannot hold
+it up or change it.
+
+| Key | Env | Default | Meaning |
+| --- | --- | --- | --- |
+| `calendar.url` | `CALENDAR_URL` | empty | the address that takes the messages of this deployment's tenant, at SyncBinder `https://<administration>/v1/tenants/<tenant>/messages`; `https`, or `http` to a loopback address. Empty hands nothing over. Needs `admin.kv_index` `write` or `read` |
+| `calendar.token` | `CALENDAR_TOKEN` | empty | the bearer token. Give it the role `mail` at SyncBinder, which is good for this alone |
+| `calendar.token_file` | `CALENDAR_TOKEN_FILE` | empty | a file with the token. Servers and job runners need it |
+| `calendar.ca` | `CALENDAR_CA` | empty | a file with the authorities of the server's certificate; empty takes those of the system |
+| `calendar.authserv_id` | `CALENDAR_AUTHSERV_ID` | empty | the name of the mail server whose `Authentication-Results` are believed (see below) |
+| `calendar.timeout_seconds` | `CALENDAR_TIMEOUT_SECONDS` | 10 | bounds one attempt (1–120) |
+| `calendar.retry_seconds` | `CALENDAR_RETRY_SECONDS` | 259200 | how long a message is tried again (60–1209600) |
+| `calendar.max_bytes` | `CALENDAR_MAX_BYTES` | 1048576 | the largest calendar part (1024–2097152); a larger one stays in the mail only |
+
+**What is handed over.** The first part of type `text/calendar` that names
+a method, with the account, the `Message-ID`, the address in `From` and
+whether the message is authenticated. It is the message as it arrived,
+whatever a Sieve script changed. Nothing is handed over that a script
+discarded or rejected, or that lies only in the junk mailbox (special use
+`\Junk`) or in a public folder.
+
+**Authentication.** Anybody can write any address into `From`, so the
+calendar server must know whether the message really comes from that
+domain. It does when an `Authentication-Results` field (RFC 8601) of the
+server `calendar.authserv_id` says `dmarc=pass` with `header.from` equal to
+the domain of the only address in `From`, and no field of that server says
+anything else about DMARC. **The mail server in front of ShardPost must
+remove such fields that arrive from outside under its own name**, as RFC
+8601 section 5 demands. If it does not, leave the key empty. Then no
+message counts as authenticated, and SyncBinder enters only what it sent
+itself.
+
+**Repeating.** The message is queued before the delivery is confirmed,
+and one worker of the cluster hands it over at once. It runs where the
+background workers run (`workers.run`, or the job runners). Without an
+answer it is tried again after 30 seconds, then after twice the time, up to
+an hour. Status 400, 413 and 422 are final. Every other error is tried
+again, also a refused token, because somebody corrects that. See
+`imapceph_calendar_messages_total` in [observability](observability.md#reading-the-metrics-correctly).
+
+### Files of another JMAP server (`jmap.file_service`)
+
+| Key | Env | Default | Meaning |
+| --- | --- | --- | --- |
+| `jmap.file_service.session_url` | `JMAP_FILE_SERVICE_SESSION_URL` | empty | the JMAP session resource of the server that keeps the files of events and contacts; `https`, or `http` to a loopback address. Empty: there is none |
+| `jmap.file_service.prefix` | `JMAP_FILE_SERVICE_PREFIX` | empty | what its blob ids begin with, for SyncBinder `sb-`: lower-case letters and digits and a final `-` |
+| `jmap.file_service.ca` | `JMAP_FILE_SERVICE_CA` | empty | a file with the authorities of its certificate; empty takes those of the system |
+| `jmap.file_service.timeout_seconds` | `JMAP_FILE_SERVICE_TIMEOUT_SECONDS` | 20 | bounds one request there (1–120) |
+
+A front end such as the Nauthilus Director joins both servers in one
+session, and RFC 8620 lets a client name a blob of an event in a new mail.
+See [JMAP: blobs](jmap.md#blobs). ShardPost passes the credentials of the
+user's request on to this address and to no other.
 
 ### Push worker partitions (`jmap.push.*`)
 

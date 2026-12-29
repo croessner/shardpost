@@ -37,6 +37,11 @@ type Env struct {
 	Submissions interface {
 		PurgeAccount(u model.User, account string) (int, error)
 	}
+	// Calendar removes the messages of an account that wait for the
+	// calendar server (purge); nil skips.
+	Calendar interface {
+		PurgeAccount(account string) (int, error)
+	}
 	// Layout3 reads the cluster mark of full-text layout 3 (nil: layout
 	// 3 is refused).
 	Layout3 model.FTSLayoutMarked

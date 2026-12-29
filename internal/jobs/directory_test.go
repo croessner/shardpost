@@ -341,3 +341,26 @@ func (p *purgeOrder) PurgeAccount(u model.User, account string) (int, error) {
 
 	return p.q.PurgeAccount(u, account)
 }
+
+// waiting records whose waiting messages a purge removed.
+type waiting []string
+
+func (w *waiting) PurgeAccount(account string) (int, error) {
+	*w = append(*w, account)
+
+	return 2, nil
+}
+
+// TestPurgeRemovesCalendarMessages: a purge removes what waits for the
+// calendar server.
+func TestPurgeRemovesCalendarMessages(t *testing.T) {
+	m, _ := kindsSetup(t)
+	w := &waiting{}
+	m.env.Calendar = w
+
+	planAndApply(t, m, KindPurge, "alice", nil)
+
+	if len(*w) != 1 || (*w)[0] != "alice" {
+		t.Errorf("%q", *w)
+	}
+}

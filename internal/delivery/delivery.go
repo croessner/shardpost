@@ -10,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -94,6 +96,11 @@ type Service struct {
 	// DeliveredToFinal is the envelope recipient, DeliveredToNone or ""
 	// none (server.lmtp_delivered_to).
 	DeliveredTo string
+	// Calendar is told about every message stored in a mailbox of the
+	// account other than the one for junk; nil: nobody is.
+	Calendar interface {
+		Delivered(account string, raw []byte)
+	}
 	// Hostname names this server in generated reports (the
 	// Reporting-UA of a rejection); "" uses the recipient's domain.
 	Hostname string
@@ -271,8 +278,28 @@ func (r *run) deliver(ctx context.Context) (*Result, error) {
 	provision.CheckOverFlag(r.u, r.req.Lookup, r.log)
 	// Side effects only after the message is durably stored.
 	r.afterStore(ctx, raw, d, redirectLater)
+	r.calendar(stored)
 
 	return &Result{Stored: stored, Disposition: DispositionStored}, nil
+}
+
+// calendar tells the calendar service about a message the person has in a
+// mailbox of their own. What a script put into the junk mailbox (or only
+// into a public folder) must not reach the calendar. It gets the message
+// as it arrived: a script cannot change who sent it.
+func (r *run) calendar(stored []Stored) {
+	if r.svc.Calendar == nil {
+		return
+	}
+
+	junk, _ := mailboxWithUse(r.u, `\Junk`)
+	public := r.svc.PublicPrefix
+
+	if slices.ContainsFunc(stored, func(s Stored) bool {
+		return s.Mailbox != junk && (public == "" || !strings.HasPrefix(s.Mailbox, public))
+	}) {
+		r.svc.Calendar.Delivered(r.req.Account, r.req.Raw)
+	}
 }
 
 // checkExplicit verifies a mailbox the caller named itself. Unlike a

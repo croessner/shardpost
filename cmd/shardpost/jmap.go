@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"shardpost/internal/auth"
+	"shardpost/internal/calmail"
 	"shardpost/internal/cephstore"
 	"shardpost/internal/config"
 	"shardpost/internal/jmap"
@@ -55,9 +56,7 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 		return err
 	}
 
-	cert, key := settings.JMAP.Certificate(settings.TLS)
-
-	if cert != "" {
+	if cert, key := settings.JMAP.Certificate(settings.TLS); cert != "" {
 		cfg, err := certConfig(log, cert, key, settings)
 		if err != nil {
 			return fmt.Errorf("jmap tls: %w", err)
@@ -72,6 +71,11 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 	}
 
 	submission, err := srv.jmapSubmission(settings.JMAP.Submission, store)
+	if err != nil {
+		return err
+	}
+
+	files, err := jmapFileService(settings.JMAP.FileService)
 	if err != nil {
 		return err
 	}
@@ -98,17 +102,38 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 		Sharing:    jmapSharing(settings),
 		Principals: jmapPrincipals(settings.JMAP, srv.notices),
 		Load:       jmapLoad(log, settings),
+		Files:      files,
 	})
 
-	if strings.TrimSpace(settings.JMAP.Shard) == "" {
-		log.Warn("jmap serves every authenticated account; behind a proxy that does not route JMAP per account, " +
-			"set jmap.shard_attribute and jmap.shard")
-	}
+	warnAnyShard(log, settings.JMAP)
 
 	srv.jmap = front.HTTPServer(settings.JMAP.Addr)
 	srv.jmapFront = front
 
 	return nil
+}
+
+// warnAnyShard warns when JMAP does not check the shard of an account.
+func warnAnyShard(log *slog.Logger, c config.JMAP) {
+	if strings.TrimSpace(c.Shard) == "" {
+		log.Warn("jmap serves every authenticated account; behind a proxy that does not route JMAP per account, " +
+			"set jmap.shard_attribute and jmap.shard")
+	}
+}
+
+// jmapFileService is the server whose blobs a new message may refer to
+// (nil without one).
+func jmapFileService(c config.JMAPFileService) (*jmap.FileService, error) {
+	if !c.Enabled() {
+		return nil, nil //nolint:nilnil // nil is "no file service"
+	}
+
+	tc, err := calmail.ClientTLS(c.CA)
+	if err != nil {
+		return nil, fmt.Errorf("jmap.file_service.ca: %w", err)
+	}
+
+	return jmap.NewFileService(jmap.FileServiceOptions{Prefix: c.Prefix, SessionURL: c.SessionURL, TLS: tc, Timeout: sec(c.TimeoutSeconds)})
 }
 
 // uniqueAccountID reports whether account ids come from the authentication

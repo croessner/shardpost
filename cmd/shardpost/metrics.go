@@ -28,6 +28,7 @@ func workerFeatures(settings *config.Config, run, queue bool) metrics.Features {
 		// As startSubmissionQueue starts the worker: with workers, a
 		// relay and jmap.submission.delayed.worker.
 		DelayedSubmission: queue && run && submission.Enabled() && submission.Delayed.Worker,
+		Calendar:          settings.Calendar.Enabled(),
 		ScrubShadow:       source == model.OrphanSourceShadow,
 		ScrubListing:      source == model.OrphanSourceShadow || source == model.OrphanSourceListing,
 		PurgeListing:      settings.Purge.Listing,
@@ -49,6 +50,7 @@ func publishFeatures(settings *config.Config, f metrics.Features, programs *extp
 		metrics.FeatureJobs:              f.Jobs,
 		metrics.FeatureLearning:          learning,
 		metrics.FeatureDelayedSubmission: f.DelayedSubmission,
+		metrics.FeatureCalendar:          f.Calendar,
 		metrics.FeatureScrubShadow:       f.ScrubShadow,
 		metrics.FeatureScrubListing:      f.ScrubListing,
 		metrics.FeaturePurgeListing:      f.PurgeListing,

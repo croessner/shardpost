@@ -84,6 +84,11 @@ const (
 	// the end of its sending timeout, a finished one at once (its
 	// clean-up); the id is "<account>/<submission id>".
 	SubmissionQueue = "submission"
+	// CalendarQueue holds every message about an event that waits for the
+	// calendar server (namespace "~admin" of the index pool) at the time
+	// of its next attempt; the id is "<account>/<guid>", the generation
+	// the number of attempts made.
+	CalendarQueue = "calendar"
 
 	// DefaultQueueShards and MaxQueueShards bound the shards of a queue.
 	DefaultQueueShards = 4

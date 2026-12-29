@@ -21,7 +21,7 @@ import (
 
 // Config is the complete server configuration, read from YAML and the
 // environment by Load.
-type Config struct {
+type Config struct { //nolint:dupl // a list of tagged fields, like the sections
 	Logging   Logging   `mapstructure:"logging"`
 	IMAPSieve IMAPSieve `mapstructure:"imapsieve"`
 	Telemetry Telemetry `mapstructure:"telemetry"`
@@ -59,6 +59,9 @@ type Config struct {
 	Limits Limits `mapstructure:"limits"`
 	// MCP configures the read-only MCP endpoint (off unless enabled).
 	MCP MCP `mapstructure:"mcp"`
+	// Calendar configures the calendar server that is handed messages
+	// about events (off without a url).
+	Calendar Calendar `mapstructure:"calendar"`
 }
 
 // Logging configures the log output.
@@ -424,6 +427,9 @@ var defaults = []struct {
 	{"jobs.expiry_seconds", 60},
 	{"jobs.batch_parallel", 2},
 	{"workers.run", true},
+	{"calendar.timeout_seconds", 10},
+	{"calendar.retry_seconds", 259200},
+	{"calendar.max_bytes", 1 << 20},
 	{"jobs.mailbox_delete_online", OnlineOff},
 	{"jobs.mailbox_lock_barrier_seconds", 120},
 	{"quota.online_recount", OnlineOff},
@@ -526,6 +532,10 @@ var defaults = []struct {
 	{"jmap.max_principal_lookups", 0},
 	{"jmap.max_principals", 0},
 	{"jmap.principal_miss_per_minute", 0},
+	{"jmap.file_service.session_url", ""},
+	{"jmap.file_service.prefix", ""},
+	{"jmap.file_service.ca", ""},
+	{"jmap.file_service.timeout_seconds", 20},
 	{"jmap.push.vapid_key_file", ""},
 	{"jmap.push.vapid_subject", ""},
 	{"jmap.push.max_subscriptions", 0},
@@ -825,14 +835,19 @@ func (c *Config) checkServer() error {
 	return nil
 }
 
-// checkJMAP validates the JMAP settings and what they need of others:
-// delayed sending needs a relay and the admin store's queues.
+// checkJMAP validates the JMAP settings and the calendar server, and what
+// they need of others: delayed sending needs a relay and the admin
+// store's queues.
 func (c *Config) checkJMAP() error {
 	if err := c.JMAP.Validate(c.TLS); err != nil {
 		return err
 	}
 
-	if d := c.JMAP.Submission.Delayed; d.Enabled() && (!c.JMAP.Submission.Enabled() || c.Admin.KVIndex == "off") {
+	if err := c.checkCalendar(); err != nil {
+		return err
+	}
+
+	if d := c.JMAP.Submission.Delayed; d.Enabled() && (!c.JMAP.Submission.Enabled() || c.Admin.KVIndex == kvIndexOff) {
 		return fmt.Errorf("jmap.submission.delayed.max_delay_seconds needs jmap.submission.relay_addr and admin.kv_index write or read")
 	}
 

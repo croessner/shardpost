@@ -1650,6 +1650,16 @@ endpoint serves any of them, with HTTP ranges. Blobs live in the
 account's own namespace of the store, so a blob id of another account is
 not found rather than refused, whoever knows it.
 
+**Blobs of another server.** With `jmap.file_service` set, a new message
+(`Email/set`) can also refer to a blob whose id begins with the prefix of
+that server, such as an attachment of an event. ShardPost fetches it with
+the credentials of the request and writes it into the message; the finished
+message refers to nothing outside. This works in the personal account only.
+A blob the user may not read there is `blobNotFound`; when the server
+does not answer, the creation fails with `serverFail`. The download
+endpoint, `Blob/get` and the sources of `Blob/upload` know only the blobs
+of ShardPost itself.
+
 **Lifetime.** An upload lives `jmap.upload_ttl_seconds` (86400, at least
 3600 as RFC 8620 6.1 asks): it is recorded in a due queue and as an
 intent of the account, and the upload expiry worker (one server of the

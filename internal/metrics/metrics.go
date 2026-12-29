@@ -155,6 +155,15 @@ var (
 		Namespace: namespace, Subsystem: subsystemJMAP, Name: "submission_queue_entries",
 		Help: "Entries of the delayed submission queue: all and due (counted by the holder of worker partition 0 only), unowned (overdue in partitions this server does not hold).",
 	}, []string{labelState})
+	// CalendarMessages counts the messages about events for the calendar
+	// server (calendar.url), by result: queued, what the server made of
+	// them (entered, updated, ignored, other), refused, retried, given_up
+	// (calendar.retry_seconds passed), too_large and error (not queued or
+	// not readable).
+	CalendarMessages = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: namespace, Name: "calendar_messages_total",
+		Help: "Messages about events for the calendar server, by result.",
+	}, []string{labelResult})
 	// KVIndexErrors counts failed writes of an admin store hint index
 	// (the record was written; the backfill repairs the entry).
 	KVIndexErrors = promauto.NewCounterVec(prometheus.CounterOpts{

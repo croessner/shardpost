@@ -1162,6 +1162,15 @@ func purgeObjects(run *Run, _ purgeSummary, cp *purgeCheckpoint) error {
 		cp.Removed += n
 	}
 
+	if run.Env.Calendar != nil {
+		n, err := run.Env.Calendar.PurgeAccount(run.Job.Account)
+		if err != nil {
+			run.Partial("messages for the calendar server: %v", err)
+		}
+
+		cp.Removed += n
+	}
+
 	// The registry with the maintenance lock goes last; renewing the lock
 	// after that would fail and stop the job.
 	run.DropLock()

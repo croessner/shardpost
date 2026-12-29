@@ -32,6 +32,7 @@ var watchedObjects = [][2]string{
 	{model.AdminNamespace, "ix.jobs/claimable/00"},
 	{model.LearningNamespace, "ix.learning/00"},
 	{model.AdminNamespace, "ix.submission/00"},
+	{model.AdminNamespace, "ix.calendar/00"},
 }
 
 // watchTimeout is how long a notify waits for the watchers.

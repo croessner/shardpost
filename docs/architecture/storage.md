@@ -198,7 +198,7 @@ reached, and every run continues where the last one stopped:
 
 | Phase | What happens |
 |---|---|
-| M0 | Under the tool lease: the target is a replicated pool of its own and holds nothing but this run's work (or, confirmed, an earlier run's copies); no registration of a running process, no valid lease of the push worker or a job, no held lock, no watcher on `auth-flush`, `ix.jobs/claimable/00`, `ix.learning/00`, `ix.submission/00` (a notify with a 2 s timeout) |
+| M0 | Under the tool lease: the target is a replicated pool of its own and holds nothing but this run's work (or, confirmed, an earlier run's copies); no registration of a running process, no valid lease of the push worker or a job, no held lock, no watcher on `auth-flush`, `ix.jobs/claimable/00`, `ix.learning/00`, `ix.submission/00`, `ix.calendar/00` (a notify with a 2 s timeout) |
 | M1 | The fence becomes `migrating`: servers refuse to start, running ones end within a minute |
 | M2 | One listing of the index pool: the source (from M5 on, the old place and the quarantine together) |
 | M3 | The copy, records first, then index shards, then index heads; with a digest per object |
@@ -901,6 +901,9 @@ pool).
 | `kv.jmap/sendq/<account>/<id>` | the record of a delayed JMAP submission ([below](#delayed-submissions)) |
 | `ix.submission/…` | due queue of the delayed JMAP submissions |
 | `ix.submission/p<n>/lock` | cls_lock of partition `n` of the submission worker |
+| `kv.calendar/msg/<account>/<id>` | the calendar part of a delivered message that waits for the calendar server (`calendar.url`), written once |
+| `ix.calendar/…` | due queue of these messages, keys `<due>/<account>/<id>/<attempts>`: the entry comes before its record and goes after it; a purge of the account removes both |
+| `ix.calendar/lock` | cls_lock of the worker that hands them over |
 
 The head of `ix.job` carries the backfill markers `backfill.kv` (the
 report of the last completed backfill, with its start time) and

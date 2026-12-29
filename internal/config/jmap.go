@@ -116,8 +116,54 @@ type JMAP struct { //nolint:dupl // a configuration section is a list of tagged 
 	Search JMAPSearch `mapstructure:"search"`
 	// Push configures push subscriptions and the push worker.
 	Push JMAPPush `mapstructure:"push"`
+	// FileService is another JMAP server whose blobs a new message may
+	// refer to.
+	FileService JMAPFileService `mapstructure:"file_service"`
 	// Submission configures sending (EmailSubmission) and identities.
 	Submission JMAPSubmission `mapstructure:"submission"`
+}
+
+// JMAPFileService configures the JMAP server that keeps the files of
+// events and contacts (SyncBinder), behind the same front end. A message
+// that is created with one of its blobs takes the blob over; it is
+// fetched with the credentials of the user.
+type JMAPFileService struct {
+	// SessionURL is its session resource: https, or http to a loopback
+	// address. Only this origin is ever asked.
+	SessionURL string `mapstructure:"session_url" env:"JMAP_FILE_SERVICE_SESSION_URL"`
+	// Prefix begins the ids of its blobs.
+	Prefix string `mapstructure:"prefix" env:"JMAP_FILE_SERVICE_PREFIX"`
+	// CA is a file with the authorities of its certificate; "" takes the
+	// system's.
+	CA             string `mapstructure:"ca" env:"JMAP_FILE_SERVICE_CA"`
+	TimeoutSeconds int64  `mapstructure:"timeout_seconds" env:"JMAP_FILE_SERVICE_TIMEOUT_SECONDS" validate:"gte=1,lte=120"`
+}
+
+// Enabled reports whether there is a file service.
+func (f JMAPFileService) Enabled() bool { return f.SessionURL != "" }
+
+// Validate checks the address and the prefix. A prefix that a blob id of
+// ShardPost can begin with would hide blobs: those begin with a hex
+// digit, a letter or "#" and have no "-" near their start.
+func (f JMAPFileService) Validate() error {
+	if !f.Enabled() {
+		if f.Prefix != "" {
+			return fmt.Errorf("jmap.file_service.prefix needs jmap.file_service.session_url")
+		}
+
+		return nil
+	}
+
+	if err := checkServiceURL(f.SessionURL); err != nil {
+		return fmt.Errorf("jmap.file_service.session_url: %w", err)
+	}
+
+	if name, ok := strings.CutSuffix(f.Prefix, "-"); !ok || name == "" || len(f.Prefix) > 16 ||
+		strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789") != "" {
+		return fmt.Errorf("jmap.file_service.prefix: up to 15 lower-case letters and digits and a final \"-\"")
+	}
+
+	return nil
 }
 
 // JMAPSubmission configures EmailSubmission and Identity (RFC 8621 6 and
@@ -261,7 +307,7 @@ func (s JMAPSubmission) Attributes() []string {
 // worker that sends them ("shardpost push"). The event source needs none
 // of it. Push subscriptions are offered when a VAPID key is configured;
 // the front-ends read its public half, the worker signs with it.
-type JMAPPush struct {
+type JMAPPush struct { //nolint:dupl // a list of tagged fields, like the other sections
 	// VAPIDKeyFile is a P-256 private key in PEM (RFC 8292).
 	VAPIDKeyFile string `mapstructure:"vapid_key_file" env:"JMAP_PUSH_VAPID_KEY_FILE"`
 	// VAPIDSubject is a mailto: or https: contact for push services.
@@ -417,6 +463,10 @@ func (j JMAP) Validate(global TLS) error {
 	}
 
 	if err := j.Submission.Validate(); err != nil {
+		return err
+	}
+
+	if err := j.FileService.Validate(); err != nil {
 		return err
 	}
 

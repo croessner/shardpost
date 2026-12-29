@@ -86,6 +86,11 @@ func startRunnerWorkers(ctx context.Context, log *slog.Logger, settings *config.
 
 	b.sendq, b.stops = sendq, append(b.stops, stopSendq)
 
+	if err := b.startCalendar(ctx, log, settings, store, true); err != nil {
+		b.stop()
+		return nil, err
+	}
+
 	if err := b.startJobs(ctx, log, settings, store, true); err != nil {
 		b.stop()
 		return nil, err
