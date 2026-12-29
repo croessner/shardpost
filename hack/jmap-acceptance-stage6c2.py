@@ -40,6 +40,8 @@ class Account:
     def refresh(self):
         self.session = requests.get(f"https://{HOST}/.well-known/jmap", auth=self.auth, timeout=30).json()
         self.id = self.session["primaryAccounts"][MAIL]
+        # The login, or the unique user id (jmap.account_id).
+        self.pid = self.session["accounts"][self.id]["accountCapabilities"].get(PRINC, {}).get("currentUserPrincipalId")
 
     def call(self, *calls, account=None):
         body = {"using": USING,
@@ -63,28 +65,27 @@ accs = yaml.safe_load(subprocess.check_output(["sops", "-d", SOPS]))["accounts"]
 a, b = Account(accs[0]["login"], accs[0]["password"]), Account(accs[1]["login"], accs[1]["password"])
 token = "share-6c2-" + uuid.uuid4().hex[:8]
 print("capabilities:", sorted(k.rsplit(":", 1)[-1] for k in a.session["capabilities"] if "princip" in k or "share" in k))
-cap = a.session["accounts"][a.id]["accountCapabilities"].get(PRINC, {})
-print("currentUserPrincipalId is the login:", cap.get("currentUserPrincipalId") == a.login.lower())
+print("currentUserPrincipalId is the account id:", a.pid == a.id)
 
 # Principals: exact lookup finds account 1; a nonexistent address gives nothing
 q = a.call(("Principal/query", {"filter": {"email": b.login.lower()}}))[0][1]
-print("Principal/query exact:", q.get("ids") == [b.login.lower()])
+print("Principal/query exact:", q.get("ids") == [b.pid])
 q = a.call(("Principal/query", {"filter": {"email": f"nobody-{token}@{a.login.split('@')[-1]}"}}))[0][1]
 print("Principal/query unknown:", q.get("ids"))
-g = a.call(("Principal/get", {"ids": [b.login.lower()]}))[0][1]["list"]
+g = a.call(("Principal/get", {"ids": [b.pid]}))[0][1]["list"]
 print("Principal/get:", [(p["type"], p["email"] == b.login.lower()) for p in g])
 
 READ = {"mayReadItems": True, "mayAddItems": False, "mayRemoveItems": False, "maySetSeen": False,
         "maySetKeywords": False, "mayCreateChild": False, "mayRename": False, "mayDelete": False,
         "mayShare": False, "maySubmit": False}
 before = {n["id"] for n in b.notices(token)}
-r = a.call(("Mailbox/set", {"create": {"m": {"name": token, "shareWith": {b.login.lower(): READ}}}}))[0][1]
+r = a.call(("Mailbox/set", {"create": {"m": {"name": token, "shareWith": {b.pid: READ}}}}))[0][1]
 box = (r.get("created") or {}).get("m", {}).get("id")
 print("Mailbox/set create with shareWith:", bool(box), r.get("notCreated") or "")
 
 try:
     got = a.call(("Mailbox/get", {"ids": [box], "properties": ["shareWith", "myRights"]}))[0][1]["list"][0]
-    sw = (got.get("shareWith") or {}).get(b.login.lower(), {})
+    sw = (got.get("shareWith") or {}).get(b.pid, {})
     print("owner sees shareWith read-only:", sw.get("mayReadItems") is True and sw.get("maySetKeywords") is False,
           "| owner mayShare", got["myRights"].get("mayShare"))
 
@@ -95,20 +96,20 @@ try:
     m = next((x for x in seen if x["name"] == token), {})
     print("grantee: mailbox visible", bool(m), "| mayShare", m.get("myRights", {}).get("mayShare"),
           "| shareWith hidden", m.get("shareWith") is None)
-    r = b.call(("Mailbox/set", {"update": {box: {f"shareWith/{b.login.lower()}/maySetKeywords": True}}}), account=sid)[0][1]
+    r = b.call(("Mailbox/set", {"update": {box: {f"shareWith/{b.pid}/maySetKeywords": True}}}), account=sid)[0][1]
     print("grantee cannot widen its own rights:", (r.get("notUpdated") or {}).get(box, {}).get("type"))
 
-    r = a.call(("Mailbox/set", {"update": {box: {f"shareWith/{b.login.lower()}/maySetKeywords": True}}}))[0][1]
+    r = a.call(("Mailbox/set", {"update": {box: {f"shareWith/{b.pid}/maySetKeywords": True}}}))[0][1]
     after = (r.get("updated") or {}).get(box) or {}
     print("owner widens (patch one right):", box in (r.get("updated") or {}),
-          "| answered shareWith", (after.get("shareWith") or {}).get(b.login.lower(), {}).get("maySetKeywords"))
+          "| answered shareWith", (after.get("shareWith") or {}).get(b.pid, {}).get("maySetKeywords"))
 
     ns = [n for n in b.notices(token) if n["id"] not in before]
     print("grantee notifications:", len(ns), "| newest newRights.maySetKeywords",
           (max(ns, key=lambda n: n["created"])["newRights"] or {}).get("maySetKeywords") if ns else None,
           "| changedBy", ns[0]["changedBy"].get("email") == a.login.lower() if ns else None)
 
-    r = a.call(("Mailbox/set", {"update": {box: {f"shareWith/{b.login.lower()}": None}}}))[0][1]
+    r = a.call(("Mailbox/set", {"update": {box: {f"shareWith/{b.pid}": None}}}))[0][1]
     print("owner removes the share:", box in (r.get("updated") or {}))
     b.refresh()
     ns = [n for n in b.notices(token) if n["id"] not in before]
