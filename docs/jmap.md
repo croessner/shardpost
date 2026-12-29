@@ -875,7 +875,8 @@ limit given there instead of `jmap.max_principal_lookups` and carry no
 client address; an identifier that is no account here costs a miss of a
 second bucket of `jmap.principal_miss_per_minute` and is not asked for
 again for 15 minutes. While that bucket is empty, an identifier is shown as
-it was last known, or as having no account. While an id cannot be read, the Principal calls and a `Mailbox/get` of `shareWith` answer
+it was last known, or as having no account, and removing an id that is
+not shown is `rateLimit`. While an id cannot be read, the Principal calls and a `Mailbox/get` of `shareWith` answer
 `serverUnavailable` (and a change of `shareWith` `serverFail`) rather than
 incomplete: a client that wrote back a map without somebody would take
 their rights away.

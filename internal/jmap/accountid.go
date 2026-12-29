@@ -194,10 +194,13 @@ func (d *accountIDs) of(ctx context.Context, name string, budget time.Duration) 
 		return d.unanswered(name, fmt.Errorf("%w: account %q: no time left to ask", errIDUnread, name), false)
 	}
 
-	res, err := d.lookup(ctx, name, budget)
+	within, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+
+	res, err := d.lookup(within, name, budget)
 	if err == nil {
 		var id string
-		if id, err = d.fromResult(ctx, res); err == nil {
+		if id, err = d.fromResult(within, res); err == nil {
 			return id, nil
 		}
 	}
@@ -235,7 +238,7 @@ func (d *accountIDs) settled(name string) (accountIDEntry, bool) {
 
 	until := e.until
 	if e.err != nil {
-		until = until.Add(accountIDTTL)
+		until = until.Add(accountIDTTL - accountIDRetry)
 	}
 
 	return e, d.now().Before(until)

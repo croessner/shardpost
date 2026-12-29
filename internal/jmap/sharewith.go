@@ -392,33 +392,14 @@ func readRightsObject(key string, raw json.RawMessage, nullable bool) (map[strin
 func (s *Server) shareCheck(ctx context.Context, sess *session, a *account, acl map[string]string,
 	p *sharePatch,
 ) ([]*shareEdit, *setError) {
+	has, err := s.sharedWith(sess, a, acl)
+	if err != nil {
+		return nil, directoryDown(sess, err)
+	}
+
 	var out []*shareEdit
 
-	// The principals that have an entry, by id.
-	has := map[string]string{}
-
-	for name := range acl {
-		if name == a.owner || !isPrincipalName(name) {
-			continue
-		}
-
-		id, err := sess.principalID(name)
-		if err != nil {
-			return nil, directoryDown(sess, err)
-		}
-
-		// A client may still have the other id, of a time when the account
-		// was not known or not gone yet.
-		if gone := goneID(name); p.edits[id] == nil && p.edits[gone] != nil {
-			id = gone
-		}
-
-		has[id] = name
-
-		if p.replace && p.edits[id] == nil {
-			out = append(out, &shareEdit{id: id, name: name})
-		}
-	}
+	named := map[string]bool{}
 
 	for _, pid := range sortedEditKeys(p.edits) {
 		e := p.edits[pid]
@@ -428,14 +409,69 @@ func (s *Server) shareCheck(ctx context.Context, sess *session, a *account, acl 
 			return nil, serr
 		}
 
-		if keep {
-			out = append(out, e)
+		if !keep {
+			continue
+		}
+
+		if named[e.name] {
+			return nil, invalidProperty(propShareWith+"/"+e.id, "another key names the same principal")
+		}
+
+		named[e.name] = true
+
+		out = append(out, e)
+	}
+
+	if p.replace {
+		out = append(out, leftOut(has, named)...)
+	}
+
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
+
+	return out, nil
+}
+
+// leftOut are the removals of the entries a whole map does not name. That
+// is told by the names, since an entry can have been named by another id
+// than the one shown now.
+func leftOut(has map[string]string, named map[string]bool) []*shareEdit {
+	var out []*shareEdit
+
+	for id, name := range has {
+		if !named[name] {
+			named[name] = true
+
+			out = append(out, &shareEdit{id: id, name: name})
 		}
 	}
 
-	sort.SliceStable(out, func(i, j int) bool { return out[i].name < out[j].name })
+	return out
+}
 
-	return out, nil
+// sharedWith are the names of the principals that have an entry in an ACL,
+// by id. Where ids are not the names, a client may still have the id of a
+// time when the account was not known or not gone yet, so that one counts too.
+func (s *Server) sharedWith(sess *session, a *account, acl map[string]string) (map[string]string, error) {
+	has := map[string]string{}
+
+	for name := range acl {
+		if name == a.owner || !isPrincipalName(name) {
+			continue
+		}
+
+		id, err := sess.principalID(name)
+		if err != nil {
+			return nil, err
+		}
+
+		has[id] = name
+
+		if s.ids != nil {
+			has[goneID(name)] = name
+		}
+	}
+
+	return has, nil
 }
 
 // directoryDown is the set error when the backend cannot be asked.
@@ -467,14 +503,14 @@ func (s *Server) checkPrincipal(ctx context.Context, sess *session, a *account, 
 	}
 
 	if e.want == nil {
-		return false, nil
+		return false, s.nothingToRevoke(sess, e.id, key)
 	}
 
 	found, err := s.principalByID(ctx, sess, e.id)
 
 	switch {
 	case errors.Is(err, errLookupBudget), errors.Is(err, errMissBudget):
-		return false, &setError{Type: "rateLimit", Properties: []string{key}, Description: err.Error()}
+		return false, &setError{Type: setRateLimit, Properties: []string{key}, Description: err.Error()}
 	case err != nil:
 		return false, directoryDown(sess, err)
 	case found == nil, s.isGoneID(found.id):
@@ -484,6 +520,17 @@ func (s *Server) checkPrincipal(ctx context.Context, sess *session, a *account, 
 	e.name = found.name
 
 	return true, nil
+}
+
+// nothingToRevoke is the answer to the removal of an entry that is not
+// there: none, unless it may have been meant for one whose id is not known
+// now. That must not look done.
+func (s *Server) nothingToRevoke(sess *session, id, key string) *setError {
+	if !sess.pcache().unsure || s.isGoneID(id) {
+		return nil
+	}
+
+	return &setError{Type: setRateLimit, Properties: []string{key}, Description: errMissBudget.Error()}
 }
 
 // descNoPrincipal is a shareWith key that names no principal the user

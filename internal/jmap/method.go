@@ -107,6 +107,7 @@ const (
 	setInvalidProperties = "invalidProperties"
 	setForbidden         = "forbidden"
 	setServerFail        = "serverFail"
+	setRateLimit         = "rateLimit"
 	setMailboxHasEmail   = "mailboxHasEmail"
 	setMailboxHasChild   = "mailboxHasChild"
 )

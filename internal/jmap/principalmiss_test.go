@@ -123,7 +123,7 @@ func checkBeyondBudget(t *testing.T, f *principals) {
 	mb, _ := f.bob.Lookup("Mine")
 
 	res = f.ok(t, pBob, "Mailbox/set", `{"update":{"`+mb.ID+`":{"shareWith/x2@example.org":{"mayReadItems":true}}}}`)
-	if serr, _ := res["notUpdated"].(map[string]any)[mb.ID].(map[string]any); serr["type"] != "rateLimit" {
+	if serr, _ := res["notUpdated"].(map[string]any)[mb.ID].(map[string]any); serr["type"] != setRateLimit {
 		t.Errorf("a shareWith beyond the budget answered %v", res)
 	}
 }

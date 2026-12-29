@@ -219,6 +219,62 @@ func TestPrincipalIDFarOwner(t *testing.T) {
 	}
 }
 
+// TestShareWithUnknownNow: with no miss left the ids of a cold process are
+// not known. A whole map with the real id keeps the entry with what JMAP
+// cannot express, and a revocation by the real id is not called done.
+func TestShareWithUnknownNow(t *testing.T) {
+	f := newPrincipalIDs(t, func(o *Options) { o.Principals.MissPerMinute = 1 })
+	f.s.aclMisses.miss(pAlice)
+
+	res := f.setTeam(t, pAlice, idAlice, `{"shareWith/u-bob":null}`)
+	if serr, _ := res["notUpdated"].(map[string]any)[f.team].(map[string]any); serr["type"] != setRateLimit {
+		t.Errorf("revoked: %v", res)
+	}
+
+	f.s.found.add(pAlice, &principal{id: idBob, name: pBob})
+
+	res = f.setTeam(t, pAlice, idAlice, `{"shareWith":{"u-bob":{"mayReadItems":true,"maySetSeen":true}}}`)
+	if res["notUpdated"].(map[string]any)[f.team] != nil {
+		t.Errorf("not updated: %v", res)
+	}
+
+	if acl := aclOf(t, f.alice, "Team"); len(acl) != 1 || acl[pBob] != "lrsp" {
+		t.Errorf("the ACL is %v", acl)
+	}
+
+	res = f.setTeam(t, pAlice, idAlice, `{"shareWith/u-bob":{"mayReadItems":true},"shareWith/`+goneID(pBob)+`":null}`)
+	if res["notUpdated"].(map[string]any)[f.team] == nil {
+		t.Errorf("one principal named twice: %v", res)
+	}
+}
+
+// TestPrincipalLookupOnce: an account found by its id is not looked up
+// again by its address in the same request.
+func TestPrincipalLookupOnce(t *testing.T) {
+	f := newPrincipalIDs(t, func(o *Options) { o.Principals.MaxLookups = 1 })
+	f.s.found.add(pAlice, &principal{id: idErin, name: pErin})
+
+	sess := &session{account: pAlice, id: idAlice, srv: f.s, log: f.s.o.Log, user: f.alice}
+
+	for _, byID := range []bool{true, false} {
+		key := map[bool]string{true: idErin, false: pErin}[byID]
+		if p, err := f.s.lookupPrincipal(t.Context(), sess, key, byID); err != nil || p == nil {
+			t.Errorf("%s: %v, %v", key, p, err)
+		}
+	}
+}
+
+// TestShareWithNoOtherIDByName: with the default the id of an entry is its
+// name, and nothing else names it.
+func TestShareWithNoOtherIDByName(t *testing.T) {
+	f := newPrincipals(t)
+	f.setTeam(t, pAlice, pAlice, `{"shareWith/`+goneID(pBob)+`":null}`)
+
+	if acl := aclOf(t, f.alice, "Team"); acl[pBob] != "lrsp" {
+		t.Errorf("the ACL is %v", acl)
+	}
+}
+
 // TestShareWithOtherID: a whole map with the id an entry had while its
 // account was not known keeps the entry.
 func TestShareWithOtherID(t *testing.T) {

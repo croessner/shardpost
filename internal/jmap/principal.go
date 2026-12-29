@@ -147,7 +147,9 @@ type principalCache struct {
 	base  *visibleSet
 	// ids are the principal ids of names, opened the shared accounts by
 	// the name of the owner.
+	// unsure says that one of them was taken for no account unasked.
 	ids    map[string]string
+	unsure bool
 	opened map[string]*account
 }
 
@@ -208,25 +210,39 @@ func (s *session) principalID(name string) (string, error) {
 		}
 	}
 
-	id := e.id
-	if id == "" || e.err != nil {
-		id = goneID(name)
-	} else if e.far {
-		// An account of another shard is none here, unless it still
-		// shares with the user from this one.
-		refs, _, err := model.ListSharedN(s.ownView(), name, 1)
-		if err != nil {
-			return "", err
-		}
-
-		if len(refs) == 0 {
-			id = goneID(name)
-		}
+	id, err := s.shownID(name, e)
+	if err == nil {
+		c.ids[name] = id
 	}
 
-	c.ids[name] = id
+	return id, err
+}
 
-	return id, nil
+// shownID is the principal id of an account name of which e is known.
+func (s *session) shownID(name string, e accountIDEntry) (string, error) {
+	switch {
+	case noSuchID(e.err):
+		return goneID(name), nil
+	case e.err != nil || e.id == "":
+		s.pcache().unsure = true
+
+		return goneID(name), nil
+	case !e.far:
+		return e.id, nil
+	}
+
+	// An account of another shard is none here, unless it still shares with
+	// the user from this one.
+	refs, _, err := model.ListSharedN(s.ownView(), name, 1)
+	if err != nil {
+		return "", err
+	}
+
+	if len(refs) == 0 {
+		return goneID(name), nil
+	}
+
+	return e.id, nil
 }
 
 // askPrincipal asks the backend for the id of an ACL identifier. The entry
@@ -477,13 +493,15 @@ func (s *Server) lookupPrincipal(ctx context.Context, sess *session, key string,
 		return nil, err
 	}
 
-	if p == nil {
-		s.misses.miss(sess.account)
-	} else if s.ids != nil {
-		s.found.add(sess.account, p)
-	}
-
 	c.found[asked] = p
+
+	switch {
+	case p == nil:
+		s.misses.miss(sess.account)
+	case s.ids != nil:
+		s.found.add(sess.account, p)
+		c.found[p.name], c.found["id "+p.id] = p, p
+	}
 
 	return p, nil
 }
