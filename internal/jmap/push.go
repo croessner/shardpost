@@ -481,7 +481,7 @@ func (st *eventStream) check(full bool) (done, ok bool) {
 
 	st.missed = nil
 
-	own := accountID(st.sess.account)
+	own := st.sess.personalID()
 
 	for {
 		types, seq, err := changedTypes(st.sess.user, st.last, nil)

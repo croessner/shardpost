@@ -49,7 +49,12 @@ type WorkerOptions struct {
 	// the subscriptions of an account it denies three times in a row are
 	// destroyed (see accountGone).
 	Auth auth.Authenticator
-	Log  *slog.Logger
+	// AccountIDAttribute and Directory give the account ids, as
+	// Options.AccountIDAttribute and Options.Auth do for the front-ends;
+	// without the attribute Directory is not needed.
+	AccountIDAttribute string
+	Directory          auth.Authenticator
+	Log                *slog.Logger
 	// Instance names this worker in the membership and the legacy lease
 	// record; it has to be unique among the push pods and stable across
 	// restarts of the same pod (the host name with a suffix).
@@ -418,7 +423,7 @@ func runPushWorker(ctx context.Context, o WorkerOptions, hooks *pushTestHooks) e
 	}
 
 	w := &worker{o: o, hooks: hooks,
-		srv:        &Server{o: Options{Store: o.Store, Log: o.Log, Sharing: o.Sharing}},
+		srv:        &Server{o: Options{Store: o.Store, Log: o.Log, Sharing: o.Sharing}, ids: newAccountIDs(o.AccountIDAttribute, o.Directory, o.Log)},
 		watches:    newWatchHub(o.Store, o.MaxWatches, o.Log),
 		events:     make(chan partEvent, 256),
 		verifyKick: make(chan struct{}, 1),

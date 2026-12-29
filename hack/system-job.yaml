@@ -58,7 +58,7 @@ spec:
         - name: system
           # The release with the system tools (0.51.0 or later); pin it by
           # digest like the overlay.
-          image: docker.io/chrroessner/shardpost:0.55.1@sha256:ca9c3edabaf3363bc93a8c6cc20636548c7a19c11faeb275a0a2379ad1ac90dd
+          image: docker.io/chrroessner/shardpost:0.56.0@sha256:06ebd7091a27b4bb5f3c1ba216ba2dfb2c1e916156cc85fe1b9db7448e9c31d3
           args: ["system", "migrate", "--to", "shardpost-system", "--check"]
           env:
             - name: CEPH_USER

@@ -173,7 +173,7 @@ func vacationGet(_ context.Context, sess *session, args json.RawMessage) (any, *
 		return nil, merr
 	}
 
-	out := &getResponse{AccountID: accountID(sess.account), State: v.state(), List: []map[string]any{}, NotFound: []string{}}
+	out := &getResponse{AccountID: sess.personalID(), State: v.state(), List: []map[string]any{}, NotFound: []string{}}
 
 	ids := []string{vacationID}
 	if req.IDs != nil {
@@ -241,7 +241,7 @@ func vacationSetOnce(sess *session, req *setRequest) (*setResponse, bool, *metho
 		return nil, false, &methodError{Type: errStateMismatch}
 	}
 
-	out := newSetResponse(accountID(sess.account), state)
+	out := newSetResponse(sess.personalID(), state)
 
 	refuseSingleton(req, out)
 

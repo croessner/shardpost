@@ -226,10 +226,17 @@ func (s *Server) blobsOf(w http.ResponseWriter, r *http.Request, shared bool) (*
 	sess := sessionOf(r)
 	id := r.PathValue("accountId")
 
-	if id != accountID(sess.account) {
+	if id != sess.personalID() {
 		var a *account
+
 		if shared {
-			a, _ = s.resolveAccount(sess, id)
+			var merr *methodError
+			if a, merr = s.resolveAccount(sess, id); merr != nil && merr.Type == errServerFail {
+				s.retryAfter(w)
+				writeProblem(w, http.StatusServiceUnavailable, errURNNotRequest, merr.Description, "")
+
+				return nil, nil, false
+			}
 		}
 
 		if a == nil {

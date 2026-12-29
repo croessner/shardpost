@@ -19,8 +19,9 @@ import (
 
 // Principals (RFC 9670 2). A principal is an account of this server, an
 // individual; its id is the canonical account name, the same string that
-// is its account id (see accountID), the ACL identifier of RFC 4314 and,
-// where it is an address, its email. So a principal id says nothing a
+// is its account id (unless ids come from an attribute, see accountIDs),
+// the ACL identifier of RFC 4314 and, where it is an address, its email.
+// So a principal id says nothing a
 // caller that holds it does not already know.
 //
 // There is no directory listing behind this, deliberately. The
@@ -434,7 +435,7 @@ func lookupError(sess *session, err error) *methodError {
 // of an owner who shares with it — or nil.
 func (s *Server) principalAccounts(sess *session, id string) (map[string]Account, error) {
 	if id == sess.account {
-		return map[string]Account{accountID(id): s.account(id)}, nil
+		return map[string]Account{sess.personalID(): s.account(sess)}, nil
 	}
 
 	if s.o.Sharing.SharedPrefix == "" {

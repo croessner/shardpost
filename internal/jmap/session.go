@@ -69,8 +69,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 // (sharingFingerprint), which is cheap to read and changes whenever the
 // shared accounts can.
 func (s *Server) session(sess *session, base string, shared bool) *Session {
-	account := sess.account
-	id := accountID(account)
+	id := sess.personalID()
 
 	out := &Session{
 		Capabilities: map[string]json.RawMessage{
@@ -87,9 +86,9 @@ func (s *Server) session(sess *session, base string, shared bool) *Session {
 			CapPrincipals: json.RawMessage(`{}`),
 			CapMailShare:  json.RawMessage(`{}`),
 		},
-		Accounts:        map[string]Account{id: s.account(account)},
+		Accounts:        map[string]Account{id: s.account(sess)},
 		PrimaryAccounts: map[string]string{CapMail: id, CapQuota: id, CapBlob: id, CapPrincipals: id},
-		Username:        account,
+		Username:        sess.account,
 		APIURL:          base + PathAPI,
 		DownloadURL:     base + PathDownload + "{accountId}/{blobId}/{name}?accept={type}",
 		UploadURL:       base + PathUpload + "{accountId}/",
@@ -115,12 +114,21 @@ func (s *Server) session(sess *session, base string, shared bool) *Session {
 		out.Capabilities[CapWebPushVAPID] = mustRaw(map[string]string{"applicationServerKey": s.o.Push.VAPIDPublicKey})
 	}
 
-	out.State = sessionState(out, s.sharingFingerprint(sess))
+	// The shared accounts are read before the state, which names the
+	// owners whose account ids could not be.
+	var others []*account
 
 	if shared {
-		for _, a := range s.sharedAccounts(sess) {
-			out.Accounts[a.id] = s.sharedAccountObject(a)
-		}
+		accounts, left := s.sharedAccounts(sess)
+		left.log(sess, nil)
+
+		others = accounts
+	}
+
+	out.State = sessionState(out, s.sharingFingerprint(sess))
+
+	for _, a := range others {
+		out.Accounts[a.id] = s.sharedAccountObject(a)
 	}
 
 	return out
@@ -204,7 +212,8 @@ func (s *Server) mail() *mailCapability {
 
 // account describes the account of the authenticated user itself. The
 // accounts of other namespaces are described by sharedAccountObject.
-func (s *Server) account(name string) Account {
+func (s *Server) account(sess *session) Account {
+	name := sess.account
 	a := Account{
 		Name:       name,
 		IsPersonal: true,
@@ -220,7 +229,7 @@ func (s *Server) account(name string) Account {
 	// The principals live in the personal account, and the account is
 	// the user's own (RFC 9670 1.5).
 	a.AccountCapabilities[CapPrincipals] = mustRaw(map[string]any{"currentUserPrincipalId": name})
-	a.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(name, name))
+	a.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(sess.personalID(), name))
 	a.AccountCapabilities[CapMailShare] = json.RawMessage(`{}`)
 
 	if s.o.Submission != nil {
@@ -241,8 +250,8 @@ func (s *Server) account(name string) Account {
 // ownerCapability is the value of principals:owner (RFC 9670 1.5.2):
 // the owner of an account as a principal, kept in the personal account
 // of the user who asks.
-func ownerCapability(login, owner string) map[string]string {
-	return map[string]string{"accountIdForPrincipal": accountID(login), propPrincipalID: owner}
+func ownerCapability(id, owner string) map[string]string {
+	return map[string]string{"accountIdForPrincipal": id, propPrincipalID: owner}
 }
 
 // submissionCapability is the value of the submission capability (RFC
@@ -282,12 +291,6 @@ func submissionCapability(o *SubmissionOptions, now time.Time) map[string]any {
 		extFutureRelease: {strconv.FormatInt(secs, 10), latest.Format(time.RFC3339)},
 	}}
 }
-
-// accountID is the id an account is addressed by in URLs and arguments.
-// The canonical account name is already stable, unique within the
-// server and the thing every log line names, so it is the id as well; an
-// opaque number would only add a mapping to keep correct.
-func accountID(account string) string { return account }
 
 // sessionState changes whenever anything in the session object changes,
 // which is what RFC 8620 2 asks of it. It is a hash of the object rather

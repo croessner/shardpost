@@ -372,7 +372,7 @@ func identityGet(ctx context.Context, sess *session, args json.RawMessage) (any,
 		return nil, merr
 	}
 
-	out := &getResponse{AccountID: accountID(sess.account), State: b.state(), List: []map[string]any{}, NotFound: []string{}}
+	out := &getResponse{AccountID: sess.personalID(), State: b.state(), List: []map[string]any{}, NotFound: []string{}}
 
 	ids := make([]string, 0, len(b.list))
 	for _, i := range b.list {
@@ -470,7 +470,7 @@ func identityChanges(ctx context.Context, sess *session, args json.RawMessage) (
 			Description: "identity changes are not recorded; fetch the identities again"}
 	}
 
-	return &changesResponse{AccountID: accountID(sess.account), OldState: req.SinceState, NewState: req.SinceState,
+	return &changesResponse{AccountID: sess.personalID(), OldState: req.SinceState, NewState: req.SinceState,
 		Created: []string{}, Updated: []string{}, Destroyed: []string{}}, nil
 }
 
@@ -500,7 +500,7 @@ func identitySet(ctx context.Context, sess *session, args json.RawMessage) (any,
 		return nil, &methodError{Type: errStateMismatch}
 	}
 
-	out := newSetResponse(accountID(sess.account), state)
+	out := newSetResponse(sess.personalID(), state)
 
 	b.apply(sess, &req, out)
 

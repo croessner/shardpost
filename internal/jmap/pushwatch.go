@@ -39,7 +39,7 @@ func (w *worker) watchAccount(ctx context.Context, svc *partitionService, accoun
 
 	f, err := w.startFollow(u, account, svc)
 	if err != nil {
-		w.o.Log.Warn("push worker: account state", "account", account, "err", err)
+		w.notFollowed(account, err)
 
 		return
 	}
@@ -90,6 +90,18 @@ func (w *worker) watchAccount(ctx context.Context, svc *partitionService, accoun
 			return
 		}
 	}
+}
+
+// notFollowed logs why a watcher did not start. Every scan starts it
+// again, so an account without an id is logged once.
+func (w *worker) notFollowed(account string, err error) {
+	if noSuchID(err) {
+		w.srv.logOnce("push:"+account, "push worker: account not followed: it has no account id", "account", account, "err", err)
+
+		return
+	}
+
+	w.o.Log.Warn("push worker: account state", "account", account, "err", err)
 }
 
 // awaitChange waits for something that may have changed: the account's
@@ -150,9 +162,12 @@ type follow struct {
 	shared *sharedPush
 	digest string
 	missed map[string]map[string]string
-	views  *views
-	ack    map[string]pushAck
-	epoch  uint64
+	// unsettled are the shared states last saved, kept while an account
+	// cannot be read: until then nobody knows which of them are gone.
+	unsettled map[string]map[string]string
+	views     *views
+	ack       map[string]pushAck
+	epoch     uint64
 	// pending is subscription id -> account -> type -> state.
 	pending map[string]map[string]map[string]string
 	// dirty asks for a save before the first round (a new subscription
@@ -185,7 +200,12 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 		return nil, err
 	}
 
-	sess := &session{account: account, user: u, own: u, srv: w.srv, views: &views{store: w.o.Store},
+	id, err := w.srv.ids.of(context.Background(), account, accountIDBudget)
+	if err != nil {
+		return nil, err
+	}
+
+	sess := &session{account: account, id: id, user: u, own: u, srv: w.srv, views: &views{store: w.o.Store},
 		log: w.o.Log.With("account", account)}
 
 	f := &follow{last: seen.Seq, digest: seen.Digest, views: sess.views, epoch: seen.Epoch, dirty: raised,
@@ -199,10 +219,11 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 
 	if seen.Shared != nil {
 		// What changed in the shared accounts while no worker watched.
-		f.missed = diffStates(seen.Shared, f.shared.all())
+		f.missed = changedStates(seen.Shared, f.shared.all())
+		f.unsettled = seen.Shared
 	}
 
-	f.rebuildPending(u, account, svc.subsOf(account), seen.Shared)
+	f.rebuildPending(u, svc.subsOf(account), seen.Shared)
 
 	return f, nil
 }
@@ -212,8 +233,19 @@ func (w *worker) startFollow(u model.User, account string, svc *partitionService
 // happened before its verification nobody owes it), one behind gets the
 // types the log changed since, filtered by what it wants; a backlog
 // that is filtered away whole advances the acknowledgement instead.
-func (f *follow) rebuildPending(u model.User, account string, subs []*pushRecord, shared map[string]map[string]string) {
+func (f *follow) rebuildPending(u model.User, subs []*pushRecord, shared map[string]map[string]string) {
 	f.pending = map[string]map[string]map[string]string{}
+
+	// Only accounts the user has now: one that went is reported as
+	// revoked, and an id from before jmap.account_id_attribute was set
+	// names nothing.
+	current := map[string]map[string]string{}
+
+	for id, states := range shared {
+		if _, ok := f.shared.accts[id]; ok {
+			current[id] = states
+		}
+	}
 
 	for _, rec := range subs {
 		a, ok := f.ack[rec.ID]
@@ -228,7 +260,7 @@ func (f *follow) rebuildPending(u model.User, account string, subs []*pushRecord
 			continue
 		}
 
-		changed := pushTypesFrom(u, account, a.Seq, f.last, a.Digest != f.digest, shared)
+		changed := pushTypesFrom(u, f.shared.sess.personalID(), a.Seq, f.last, a.Digest != f.digest, current)
 
 		sc := filterChange(changed, rec.wants())
 		if sc == nil {
@@ -338,7 +370,7 @@ func (w *worker) saveState(u model.User, account string, f *follow, svc *partiti
 	f.dirty = false
 
 	if adopted != nil {
-		f.adopt(u, account, subs, adopted)
+		f.adopt(u, subs, adopted)
 	}
 
 	f.reportPending(w, f.countBehind(subs))
@@ -346,7 +378,7 @@ func (w *worker) saveState(u model.User, account string, f *follow, svc *partiti
 
 // adopt takes a stored record of a higher epoch over: its state and
 // acknowledgements whole, and the backlog built from them.
-func (f *follow) adopt(u model.User, account string, subs []*pushRecord, seen *pushSeen) {
+func (f *follow) adopt(u model.User, subs []*pushRecord, seen *pushSeen) {
 	f.last, f.digest, f.epoch = seen.Seq, seen.Digest, seen.Epoch
 	f.ack = map[string]pushAck{}
 
@@ -354,7 +386,7 @@ func (f *follow) adopt(u model.User, account string, subs []*pushRecord, seen *p
 		f.ack[id] = a
 	}
 
-	f.rebuildPending(u, account, subs, seen.Shared)
+	f.rebuildPending(u, subs, seen.Shared)
 }
 
 // countBehind counts the subscriptions with a backlog.
@@ -486,7 +518,7 @@ func (w *worker) collect(u model.User, account string, f *follow, full bool) (ma
 	}
 
 	changed := map[string]map[string]string{}
-	own := accountID(account)
+	own := f.shared.sess.personalID()
 
 	for {
 		types, next, err := changedTypes(u, f.last, nil)
@@ -519,14 +551,28 @@ func (w *worker) collect(u model.User, account string, f *follow, full bool) (ma
 	f.missed = nil
 
 	mergeChanges(changed, f.shared.check(full))
+	mergeChanges(changed, f.settle())
 
 	return changed, false
 }
 
-// diffStates are the entries of a StateChange from the states saved to
-// the states now: the types whose state differs, every type of an
-// account that is new, and an account that is gone as revoked.
-func diffStates(was, now map[string]map[string]string) map[string]map[string]string {
+// settle reports the accounts that went while no worker watched, once
+// every account can be read: one that cannot is not gone.
+func (f *follow) settle() map[string]map[string]string {
+	if f.unsettled == nil || f.shared.unread.any() {
+		return nil
+	}
+
+	gone := goneStates(f.unsettled, f.shared.all())
+	f.unsettled = nil
+
+	return gone
+}
+
+// changedStates are the entries of a StateChange from the states saved to
+// the states now: the types whose state differs, and every type of an
+// account that is new.
+func changedStates(was, now map[string]map[string]string) map[string]map[string]string {
 	out := map[string]map[string]string{}
 
 	for id, ts := range now {
@@ -540,6 +586,14 @@ func diffStates(was, now map[string]map[string]string) map[string]map[string]str
 			}
 		}
 	}
+
+	return out
+}
+
+// goneStates are the entries of a StateChange for the accounts that are
+// not there any more, as revoked.
+func goneStates(was, now map[string]map[string]string) map[string]map[string]string {
+	out := map[string]map[string]string{}
 
 	for id := range was {
 		if _, ok := now[id]; !ok && id != "" {

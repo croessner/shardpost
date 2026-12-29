@@ -107,7 +107,7 @@ func startCall(ctx context.Context, name string) (context.Context, *callTrace) {
 // views of the call at it.
 func (c *callTrace) attach(ctx context.Context, sess *session) {
 	c.sess = sess
-	c.span.SetAttributes(telemetry.Personal(attribute.String(attrAcct, sess.accountID()))...)
+	c.span.SetAttributes(telemetry.Personal(attribute.String(attrAcct, sess.current().owner))...)
 
 	for _, u := range sess.storeViews() {
 		model.UseRequest(ctx, u)

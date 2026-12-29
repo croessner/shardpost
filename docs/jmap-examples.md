@@ -12,7 +12,7 @@ recording used Basic; an endpoint behind the Director can
 also require `Authorization: Bearer` (OAuth). The body names the
 capabilities it uses in `using` and carries a list of method calls, each a triple of method
 name, arguments and a call id that the matching response repeats. The
-account id is the account name, the mailbox and identity ids come from
+account id is the account name here ([Account ids](jmap.md#account-ids)), the mailbox and identity ids come from
 `Mailbox/get` and `Identity/get` (not shown).
 
 ## Sending

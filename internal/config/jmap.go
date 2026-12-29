@@ -74,6 +74,13 @@ type JMAP struct { //nolint:dupl // a configuration section is a list of tagged 
 	// authenticated account.
 	ShardAttribute string `mapstructure:"shard_attribute" env:"JMAP_SHARD_ATTRIBUTE"`
 	Shard          string `mapstructure:"shard" env:"JMAP_SHARD"`
+	// AccountIDAttribute names the attribute of the authentication result
+	// whose value is the account id JMAP clients see, for account names
+	// that are no valid Id (RFC 8620 1.2), such as mail addresses. Empty,
+	// the default, takes the account name. The value has to be unique,
+	// never change and never be given to another account; switching it on
+	// or off gives every account a new id.
+	AccountIDAttribute string `mapstructure:"account_id_attribute" env:"JMAP_ACCOUNT_ID_ATTRIBUTE"`
 	// MaxSharedAccounts bounds how many accounts of other users (owners
 	// who share a mailbox with the user) the session resource lists; 0
 	// takes the built-in default. The public folders are one account

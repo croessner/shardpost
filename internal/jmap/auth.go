@@ -19,6 +19,9 @@ import (
 // needs no lock; a session that serves no API request leaves it nil.
 type session struct {
 	account string
+	// id is the account id the client sees ("": the account name); see
+	// accountIDs.
+	id      string
 	user    model.User
 	created map[string]string
 	// using are the capabilities the request listed; Blob/lookup names
@@ -57,13 +60,13 @@ func (s *session) home() *account {
 		own = s.user
 	}
 
-	return personalAccount(s.account, own)
+	return personalAccount(s.personalID(), s.account, own)
 }
 
 // current is the account the method call works on.
 func (s *session) current() *account {
 	if s.acct == nil {
-		s.acct = personalAccount(s.account, s.user)
+		s.acct = personalAccount(s.personalID(), s.account, s.user)
 		if s.own != nil {
 			s.acct.own = s.own
 		}
@@ -89,7 +92,7 @@ func (s *session) with(a *account) *session {
 	cp := *s
 	cp.acct = a
 	cp.user = a.user
-	cp.log = s.log.With("shared", a.id)
+	cp.log = s.log.With("shared", a.owner)
 
 	return &cp
 }
@@ -141,21 +144,8 @@ func (s *Server) authenticated(next func(http.ResponseWriter, *http.Request)) ht
 			return
 		}
 
-		u, err := s.o.Store.User(res.Account)
-		if err != nil {
-			// An account under an import or maintenance lock (a
-			// full-text conversion, a purge) is a passing state: the
-			// client is told when to come back, the log does not
-			// call it an error.
-			if errors.Is(err, model.ErrImportLocked) {
-				s.o.Log.Info("jmap: account locked", "account", res.Account, "err", err)
-			} else {
-				s.o.Log.Error("jmap: open account", "account", res.Account, "err", err)
-			}
-
-			s.retryAfter(w)
-			writeProblem(w, http.StatusServiceUnavailable, errURNNotRequest, "account unavailable", "")
-
+		id, u, ok := s.openAccount(w, r, res)
+		if !ok {
 			return
 		}
 		defer u.Close()
@@ -168,11 +158,44 @@ func (s *Server) authenticated(next func(http.ResponseWriter, *http.Request)) ht
 		others := &views{store: s.o.Store, ctx: r.Context()}
 		defer others.close()
 
-		ctx := context.WithValue(r.Context(), ctxKey{}, &session{account: res.Account, user: u, own: u, limits: s.o.Limits, srv: s, remote: clientIP(r), releaseAddress: release,
+		ctx := context.WithValue(r.Context(), ctxKey{}, &session{account: res.Account, id: id, user: u, own: u, limits: s.o.Limits, srv: s, remote: clientIP(r), releaseAddress: release,
 			log: s.o.Log.With("account", res.Account), auth: res, views: others,
 			principals: &principalCache{}})
 		next(w, r.WithContext(ctx))
 	}
+}
+
+// openAccount is the account id and the store view of the authenticated
+// account; without one of them it answers 503.
+func (s *Server) openAccount(w http.ResponseWriter, r *http.Request, res *auth.Result) (string, model.User, bool) {
+	id, err := s.ids.fromResult(r.Context(), res)
+	if err != nil {
+		s.o.Log.Error("jmap: account refused without an account id", "account", res.Account, "err", err)
+		s.retryAfter(w)
+		writeProblem(w, http.StatusServiceUnavailable, errURNNotRequest, "account unavailable", "")
+
+		return "", nil, false
+	}
+
+	u, err := s.o.Store.User(res.Account)
+	if err != nil {
+		// An account under an import or maintenance lock (a
+		// full-text conversion, a purge) is a passing state: the
+		// client is told when to come back, the log does not
+		// call it an error.
+		if errors.Is(err, model.ErrImportLocked) {
+			s.o.Log.Info("jmap: account locked", "account", res.Account, "err", err)
+		} else {
+			s.o.Log.Error("jmap: open account", "account", res.Account, "err", err)
+		}
+
+		s.retryAfter(w)
+		writeProblem(w, http.StatusServiceUnavailable, errURNNotRequest, "account unavailable", "")
+
+		return "", nil, false
+	}
+
+	return id, u, true
 }
 
 // servedHere checks the shard gate; an account that lives elsewhere is

@@ -1,6 +1,6 @@
 IMAGE      ?= docker.io/chrroessner/shardpost
 TOOLS      ?= docker.io/chrroessner/shardpost-tools
-TAG        ?= 0.55.1
+TAG        ?= 0.56.0
 TOOLS_TAG  ?= 0.13.0
 # Your cluster and overlay: pass CONTEXT and OVERLAY, or set them in local.mk,
 # which git ignores. There is no default, so that nothing reaches a cluster

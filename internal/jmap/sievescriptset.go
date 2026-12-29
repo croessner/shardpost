@@ -76,7 +76,7 @@ func sieveScriptSet(_ context.Context, sess *session, args json.RawMessage) (any
 		return nil, merr
 	}
 
-	w := &scriptWriter{sess: sess, o: o, book: b, out: newSetResponse(accountID(sess.account), b.state()),
+	w := &scriptWriter{sess: sess, o: o, book: b, out: newSetResponse(sess.personalID(), b.state()),
 		created: map[string]string{}}
 
 	w.apply(&req.setRequest)

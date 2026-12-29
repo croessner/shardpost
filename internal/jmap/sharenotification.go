@@ -87,7 +87,7 @@ func changedBy(by string) map[string]any {
 // is the mailbox's name in the owner's namespace at the time, the full
 // path, since a notice about a revocation is all the user has left to
 // tell which mailbox it was.
-func noticeObject(n *sharenotice.Notice, props *[]string) map[string]any {
+func noticeObject(sess *session, n *sharenotice.Notice, props *[]string) (map[string]any, *methodError) {
 	out := map[string]any{propID: n.ID}
 
 	put := func(key string, value any) {
@@ -99,13 +99,21 @@ func noticeObject(n *sharenotice.Notice, props *[]string) map[string]any {
 	put(propCreated, utcDate(time.Unix(n.Created, 0)))
 	put(propChangedBy, changedBy(n.By))
 	put(propObjectType, typeMailbox)
-	put(propObjectAccountID, accountID(n.Owner))
 	put(propObjectID, n.MailboxID)
 	put(propOldRights, noticeRights(n.Old, n.Name))
 	put(propNewRights, noticeRights(n.New, n.Name))
 	put(propName, n.Name)
 
-	return out
+	if selected(props, propObjectAccountID) {
+		id, err := sess.noticeAccountID(n.Owner)
+		if err != nil {
+			return nil, lookupError(sess, err)
+		}
+
+		out[propObjectAccountID] = id
+	}
+
+	return out, nil
 }
 
 // shareNotificationGet implements ShareNotification/get (RFC 9670 3.1).
@@ -136,20 +144,40 @@ func shareNotificationGet(_ context.Context, sess *session, args json.RawMessage
 		byID[l.Notices[i].ID] = &l.Notices[i]
 	}
 
+	wanted := make([]*sharenotice.Notice, 0, len(l.Notices))
+
 	if req.IDs == nil {
 		for i := range l.Notices {
-			out.List = append(out.List, noticeObject(&l.Notices[i], req.Properties))
+			wanted = append(wanted, &l.Notices[i])
 		}
-
-		return out, nil
+	} else {
+		for _, id := range *req.IDs {
+			if n := byID[id]; n != nil {
+				wanted = append(wanted, n)
+			} else {
+				out.NotFound = append(out.NotFound, id)
+			}
+		}
 	}
 
-	for _, id := range *req.IDs {
-		if n := byID[id]; n != nil {
-			out.List = append(out.List, noticeObject(n, req.Properties))
-		} else {
-			out.NotFound = append(out.NotFound, id)
+	if out.List, merr = noticeObjects(sess, wanted, req.Properties); merr != nil {
+		return nil, merr
+	}
+
+	return out, nil
+}
+
+// noticeObjects renders notices.
+func noticeObjects(sess *session, notices []*sharenotice.Notice, props *[]string) ([]map[string]any, *methodError) {
+	out := make([]map[string]any, 0, len(notices))
+
+	for _, n := range notices {
+		o, merr := noticeObject(sess, n, props)
+		if merr != nil {
+			return nil, merr
 		}
+
+		out = append(out, o)
 	}
 
 	return out, nil
@@ -309,8 +337,9 @@ func (f *noticeFilter) parseDates() *methodError {
 }
 
 // condition evaluates a filter condition: every property given has to
-// hold.
-func (f *noticeFilter) condition(n *sharenotice.Notice) bool {
+// hold. ids are the account ids of the notices' owners, for a filter that
+// asks for them (usesAccount).
+func (f *noticeFilter) condition(n *sharenotice.Notice, ids map[string]string) bool {
 	created := time.Unix(n.Created, 0)
 
 	switch {
@@ -320,11 +349,52 @@ func (f *noticeFilter) condition(n *sharenotice.Notice) bool {
 		return false
 	case f.ObjectType != nil && *f.ObjectType != typeMailbox:
 		return false
-	case f.ObjectAccountID != nil && *f.ObjectAccountID != accountID(n.Owner):
+	case f.ObjectAccountID != nil && *f.ObjectAccountID != ids[n.Owner]:
 		return false
 	}
 
 	return true
+}
+
+// usesAccount reports whether a filter has an objectAccountId condition.
+func (f *noticeFilter) usesAccount() bool {
+	if f.ObjectAccountID != nil {
+		return true
+	}
+
+	for i := range f.Conditions {
+		if f.Conditions[i].usesAccount() {
+			return true
+		}
+	}
+
+	return false
+}
+
+// noticeAccountIDs are the account ids of the owners in a log, for a
+// filter that compares them; nil when it does not.
+func noticeAccountIDs(sess *session, l *sharenotice.Log, filter *noticeFilter) (map[string]string, *methodError) {
+	if filter == nil || !filter.usesAccount() {
+		return nil, nil
+	}
+
+	ids := map[string]string{}
+
+	for i := range l.Notices {
+		owner := l.Notices[i].Owner
+		if _, ok := ids[owner]; ok {
+			continue
+		}
+
+		id, err := sess.noticeAccountID(owner)
+		if err != nil {
+			return nil, lookupError(sess, err)
+		}
+
+		ids[owner] = id
+	}
+
+	return ids, nil
 }
 
 // shareNotificationQuery implements ShareNotification/query (RFC 9670
@@ -349,9 +419,14 @@ func shareNotificationQuery(_ context.Context, sess *session, args json.RawMessa
 		return nil, merr
 	}
 
+	ids, merr := noticeAccountIDs(sess, l, filter)
+	if merr != nil {
+		return nil, merr
+	}
+
 	desc := len(req.Sort) > 0 && !req.Sort[0].ascending()
 
-	return page(sess.accountID(), stateString(l.Seq), matchNotices(l, filter, desc), &req.paging)
+	return page(sess.accountID(), stateString(l.Seq), matchNotices(l, filter, ids, desc), &req.paging)
 }
 
 // readNoticeFilter decodes and checks a ShareNotification/query filter;
@@ -375,12 +450,12 @@ func readNoticeFilter(raw json.RawMessage) (*noticeFilter, *methodError) {
 
 // matchNotices are the ids of the notices the filter matches, oldest
 // first (or newest, desc): by created, then in the order they were made.
-func matchNotices(l *sharenotice.Log, filter *noticeFilter, desc bool) []string {
+func matchNotices(l *sharenotice.Log, filter *noticeFilter, ids map[string]string, desc bool) []string {
 	matched := make([]*sharenotice.Notice, 0, len(l.Notices))
 
 	for i := range l.Notices {
 		n := &l.Notices[i]
-		if filter == nil || matchOpFilter(filter, func(c *noticeFilter) bool { return c.condition(n) }, noticeChild) {
+		if filter == nil || matchOpFilter(filter, func(c *noticeFilter) bool { return c.condition(n, ids) }, noticeChild) {
 			matched = append(matched, n)
 		}
 	}
@@ -398,12 +473,12 @@ func matchNotices(l *sharenotice.Log, filter *noticeFilter, desc bool) []string 
 		return a.Seq < b.Seq
 	})
 
-	ids := make([]string, 0, len(matched))
+	out := make([]string, 0, len(matched))
 	for _, n := range matched {
-		ids = append(ids, n.ID)
+		out = append(out, n.ID)
 	}
 
-	return ids
+	return out
 }
 
 // shareNotificationQueryChanges implements ShareNotification/queryChanges

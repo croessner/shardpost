@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"shardpost/internal/model"
 )
@@ -55,8 +56,10 @@ type account struct {
 	// id is the account id, owner the namespace in the store, login the
 	// account the request authenticated as.
 	id, owner, login string
-	personal         bool
-	public           bool
+	// loginID is the account id of login.
+	loginID  string
+	personal bool
+	public   bool
 	// srv bounds and logs what a shared account examines; loc is the
 	// locator the call read last, which blobReadable reuses.
 	srv *Server
@@ -67,8 +70,8 @@ type account struct {
 }
 
 // personalAccount is the account of the authenticated user.
-func personalAccount(login string, u model.User) *account {
-	return &account{id: accountID(login), owner: login, login: login, user: u, own: u, personal: true}
+func personalAccount(id, login string, u model.User) *account {
+	return &account{id: id, owner: login, login: login, loginID: id, user: u, own: u, personal: true}
 }
 
 // load reads the mailboxes the user may see in a shared account, with
@@ -667,6 +670,9 @@ type views struct {
 	// ctx is the context the views' store operations are traced under
 	// until a method call points them at its own; nil traces nothing.
 	ctx context.Context
+	// lookups is the time the lookups of account ids took so far
+	// (accountIDBudget).
+	lookups time.Duration
 }
 
 // get opens a namespace once per request.
@@ -761,7 +767,7 @@ func sharingDefaults(o SharingOptions) SharingOptions {
 // nothing with the user and one the user has no rights in are all
 // accountNotFound, so that whether an account exists is never revealed.
 func (s *Server) resolveAccount(sess *session, id string) (*account, *methodError) {
-	if id == "" || id == accountID(sess.account) {
+	if id == "" || id == sess.personalID() {
 		return sess.home(), nil
 	}
 
@@ -784,39 +790,44 @@ func (s *Server) resolveAccount(sess *session, id string) (*account, *methodErro
 // the user's own pointers named it, so an id a client makes up opens
 // nothing.
 func (s *Server) sharedAccount(sess *session, id string) (*account, error) {
+	owner, err := s.ownerOf(sess, id)
+	if err != nil {
+		return nil, err
+	}
+
 	switch {
-	case id == model.PublicNamespace:
-		return s.openShared(sess, id)
-	case s.o.Sharing.SharedPrefix == "" || id == "" || strings.HasPrefix(id, "~") || id == sess.account:
+	case owner == model.PublicNamespace:
+		return s.openShared(sess, owner)
+	case s.o.Sharing.SharedPrefix == "" || owner == "" || strings.HasPrefix(owner, "~") || owner == sess.account:
 		return nil, nil
 	}
 
-	return s.openShared(sess, id)
+	return s.openShared(sess, owner)
 }
 
 // openShared opens a shared account, or returns nil when the user sees
 // no mailbox in it. An owner's account starts from the user's pointers
 // to that owner, a bounded read of the user's own registry; without one
 // the owner's namespace is not opened at all.
-func (s *Server) openShared(sess *session, id string) (*account, error) {
-	if id == model.PublicNamespace {
-		return s.openSharedWith(sess, id, nil)
+func (s *Server) openShared(sess *session, owner string) (*account, error) {
+	if owner == model.PublicNamespace {
+		return s.openSharedWith(sess, owner, nil)
 	}
 
-	refs, err := s.ownerRefs(sess.own, id)
+	refs, err := s.ownerRefs(sess.own, owner)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.openSharedWith(sess, id, refs)
+	return s.openSharedWith(sess, owner, refs)
 }
 
 // openSharedWith is openShared with the owner's pointers already read.
-func (s *Server) openSharedWith(sess *session, id string, refs []model.SharedRef) (*account, error) {
-	a := &account{id: id, owner: id, login: sess.account, own: sess.own, srv: s}
+func (s *Server) openSharedWith(sess *session, owner string, refs []model.SharedRef) (*account, error) {
+	a := &account{owner: owner, login: sess.account, loginID: sess.personalID(), own: sess.own, srv: s}
 
 	switch {
-	case id == model.PublicNamespace:
+	case owner == model.PublicNamespace:
 		if s.o.Sharing.PublicPrefix == "" {
 			return nil, nil
 		}
@@ -825,6 +836,19 @@ func (s *Server) openSharedWith(sess *session, id string, refs []model.SharedRef
 	case len(refs) == 0:
 		return nil, nil
 	}
+
+	id, err := sess.idOf(owner)
+	if noSuchID(err) {
+		s.logOnce("id:"+owner, "jmap: shared account left out: it has no account id", "shared", owner, "err", err)
+
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	a.id = id
 
 	u, err := sess.views.get(a.owner)
 	if err != nil {
@@ -852,8 +876,9 @@ func (s *Server) openSharedWith(sess *session, id string, refs []model.SharedRef
 // one per owner who shares a visible mailbox with the user, in the key
 // order of the user's pointers and at most SharingOptions.MaxAccounts of
 // them, and the public namespace when the user sees a folder in it. An
-// owner whose namespace cannot be read now is left out and logged; it is
-// listed again once it can be.
+// owner whose account cannot be read now is left out and
+// named in what the function returns beside the accounts: it is not gone,
+// and is listed again once it can be read.
 //
 // Only the session resource builds this list — it opens the owners'
 // namespaces and reads one registry entry per pointer — so it examines
@@ -864,26 +889,60 @@ func (s *Server) openSharedWith(sess *session, id string, refs []model.SharedRef
 // end of the list, so an account that shares many mailboxes with the
 // user cannot push the others out. What is left out is logged once per
 // owner and stays reachable by its id.
-func (s *Server) sharedAccounts(sess *session) []*account {
+func (s *Server) sharedAccounts(sess *session) ([]*account, *unreadOwners) {
 	var out []*account
 
+	left := &unreadOwners{owners: map[string]error{}}
+
 	if s.o.Sharing.SharedPrefix != "" {
-		out = s.ownerAccounts(sess)
+		out = s.ownerAccounts(sess, left)
 	}
 
 	a, err := s.openShared(sess, model.PublicNamespace)
 	if err != nil {
-		sess.log.Warn("jmap: public account left out of the session", "err", err)
+		left.owners[model.PublicNamespace] = err
 	} else if a != nil {
 		out = append(out, a)
 	}
 
-	return out
+	return out, left
+}
+
+// unreadOwners are the owners whose accounts could not be read when the
+// shared accounts of a user were. Nothing is known of them, least of all
+// that they are gone.
+type unreadOwners struct {
+	// owners are those owners and why each was not read.
+	owners map[string]error
+	// all is set when the user's pointers could not be read: any owner
+	// may be missing.
+	all error
+}
+
+// any reports whether an owner may be missing.
+func (u *unreadOwners) any() bool { return u != nil && (u.all != nil || len(u.owners) > 0) }
+
+// has reports whether this owner may be missing.
+func (u *unreadOwners) has(owner string) bool {
+	return u != nil && (u.all != nil || u.owners[owner] != nil)
+}
+
+// log warns of the owners left out that were not left out before.
+func (u *unreadOwners) log(sess *session, before *unreadOwners) {
+	if u.all != nil && (before == nil || before.all == nil) {
+		sess.log.Warn("jmap: shared mailboxes not read", "err", u.all)
+	}
+
+	for owner, err := range u.owners {
+		if !before.has(owner) {
+			sess.log.Warn("jmap: shared account left out of the session", "shared", owner, "err", err)
+		}
+	}
 }
 
 // ownerAccounts walks the owners the user's pointers name for
 // sharedAccounts.
-func (s *Server) ownerAccounts(sess *session) []*account {
+func (s *Server) ownerAccounts(sess *session, left *unreadOwners) []*account {
 	var out []*account
 
 	budget := s.sessionPointers()
@@ -891,7 +950,7 @@ func (s *Server) ownerAccounts(sess *session) []*account {
 	for owner := ""; len(out) < s.o.Sharing.MaxAccounts && budget > 0; {
 		next, ok, err := model.NextSharedOwner(sess.own, owner)
 		if err != nil {
-			sess.log.Warn("jmap: shared mailboxes not read", "err", err)
+			left.all = err
 		}
 
 		if err != nil || !ok || next == owner {
@@ -900,7 +959,7 @@ func (s *Server) ownerAccounts(sess *session) []*account {
 
 		owner = next
 
-		a, cost := s.ownerAccount(sess, owner, budget)
+		a, cost := s.ownerAccount(sess, owner, budget, left)
 		budget -= cost
 
 		if a != nil {
@@ -914,7 +973,7 @@ func (s *Server) ownerAccounts(sess *session) []*account {
 // ownerAccount opens one owner's account for the session resource and
 // returns what it cost of the budget: its pointers, or one for a look
 // at an owner that is not listed.
-func (s *Server) ownerAccount(sess *session, owner string, budget int) (*account, int) {
+func (s *Server) ownerAccount(sess *session, owner string, budget int, left *unreadOwners) (*account, int) {
 	if owner == sess.account || strings.HasPrefix(owner, "~") {
 		// Pointers into the public namespace are leftovers IMAP LIST
 		// drops; nothing here is an account.
@@ -923,7 +982,7 @@ func (s *Server) ownerAccount(sess *session, owner string, budget int) (*account
 
 	refs, err := s.ownerRefs(sess.own, owner)
 	if err != nil {
-		sess.log.Warn("jmap: shared account left out of the session", "shared", owner, "err", err)
+		left.owners[owner] = err
 
 		return nil, 1
 	}
@@ -937,10 +996,41 @@ func (s *Server) ownerAccount(sess *session, owner string, budget int) (*account
 
 	a, err := s.openSharedWith(sess, owner, refs)
 	if err != nil {
-		sess.log.Warn("jmap: shared account left out of the session", "shared", owner, "err", err)
+		left.owners[owner] = err
 	}
 
 	return a, max(len(refs), 1)
+}
+
+// pointersFingerprint is the part of sharingFingerprint the user's
+// pointers make up.
+func (s *Server) pointersFingerprint(sess *session, h io.Writer) {
+	// The first MaxSessionPointers pointers in key order: one bounded
+	// read however many pointers others have written for the user;
+	// that the registry holds more is part of the fingerprint.
+	refs, more, err := model.ListSharedN(sess.own, "", s.sessionPointers())
+	if more {
+		_, _ = h.Write([]byte("shared:more\n"))
+	}
+
+	if err != nil {
+		// An error is a state of its own; the next good read changes
+		// it back, and a client fetches the session again.
+		sess.log.Warn("jmap: shared mailboxes not read", "err", err)
+
+		_, _ = h.Write([]byte("shared:unreadable\n"))
+	}
+
+	for i, r := range refs {
+		if (i == 0 || refs[i-1].Owner != r.Owner) && s.ids.unread(r.Owner) {
+			// The session is short of this account. Once its id can
+			// be read the state changes, and a client fetches the
+			// session again.
+			_, _ = h.Write([]byte(r.Owner + ":unread\n"))
+		}
+
+		_, _ = h.Write([]byte(r.Owner + "/" + r.Mailbox + ":" + strconv.FormatUint(r.Gen, 10) + "\n"))
+	}
 }
 
 // sharingFingerprint summarises what the shared accounts of a session
@@ -963,25 +1053,7 @@ func (s *Server) sharingFingerprint(sess *session) string {
 	h := sha256.New()
 
 	if sh.SharedPrefix != "" {
-		// The first MaxSessionPointers pointers in key order: one bounded
-		// read however many pointers others have written for the user;
-		// that the registry holds more is part of the fingerprint.
-		refs, more, err := model.ListSharedN(sess.own, "", s.sessionPointers())
-		if more {
-			_, _ = h.Write([]byte("shared:more\n"))
-		}
-
-		if err != nil {
-			// An error is a state of its own; the next good read changes
-			// it back, and a client fetches the session again.
-			sess.log.Warn("jmap: shared mailboxes not read", "err", err)
-
-			_, _ = h.Write([]byte("shared:unreadable\n"))
-		}
-
-		for _, r := range refs {
-			_, _ = h.Write([]byte(r.Owner + "/" + r.Mailbox + ":" + strconv.FormatUint(r.Gen, 10) + "\n"))
-		}
+		s.pointersFingerprint(sess, h)
 	}
 
 	if sh.PublicPrefix != "" {
@@ -1062,7 +1134,7 @@ func (s *Server) sharedAccountObject(a *account) Account {
 	// An owner's account is owned by a principal (RFC 9670 1.5.2); the
 	// public folders belong to nobody.
 	if !a.public {
-		out.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(a.login, a.owner))
+		out.AccountCapabilities[CapPrincipalsOwner] = mustRaw(ownerCapability(a.loginID, a.owner))
 	}
 
 	return out

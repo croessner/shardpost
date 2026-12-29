@@ -502,7 +502,7 @@ func sieveScriptGet(_ context.Context, sess *session, args json.RawMessage) (any
 		return nil, &methodError{Type: errServerFail, Description: err.Error()}
 	}
 
-	out := &getResponse{AccountID: accountID(sess.account), State: b.state(), List: []map[string]any{}, NotFound: []string{}}
+	out := &getResponse{AccountID: sess.personalID(), State: b.state(), List: []map[string]any{}, NotFound: []string{}}
 
 	if req.IDs == nil {
 		for _, sc := range b.list {
@@ -606,7 +606,7 @@ func sieveScriptQuery(_ context.Context, sess *session, args json.RawMessage) (a
 		ids = append(ids, sc.id)
 	}
 
-	return page(accountID(sess.account), b.state(), ids, &req.paging)
+	return page(sess.personalID(), b.state(), ids, &req.paging)
 }
 
 // sortScripts applies the comparators, last key first. false sorts
@@ -674,7 +674,7 @@ func sieveScriptValidate(_ context.Context, sess *session, args json.RawMessage)
 
 	_, serr := scriptText(sess, o, req.BlobID)
 
-	return map[string]any{propAccountID: accountID(sess.account), "error": serr}, nil
+	return map[string]any{propAccountID: sess.personalID(), "error": serr}, nil
 }
 
 // scriptText reads the content of a script from a blob and checks it as

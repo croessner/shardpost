@@ -5,12 +5,14 @@ package main
 import (
 	"context"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -66,17 +68,26 @@ ceph:
 }
 
 // freeAddr returns a local address with a port that was free a moment
-// ago (the configuration does not take port 0).
+// ago (the configuration does not take port 0). The port is below those
+// the system gives to outgoing connections, which would take one of them
+// again at once: the store opens many.
 func freeAddr(t *testing.T) string {
 	t.Helper()
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
+	for range 100 {
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(12000+rand.N(18000))) //nolint:gosec // a port, no secret
 
-	return ln.Addr().String()
+		ln, err := net.Listen("tcp", addr)
+		if err == nil {
+			_ = ln.Close()
+
+			return addr
+		}
+	}
+
+	t.Fatal("no free port")
+
+	return ""
 }
 
 // TestServeRegistersAndStopsInOrder (N8, R4.8): a server without the job
@@ -277,11 +288,18 @@ func waitRegistered(t *testing.T, store *cephstore.Store, served <-chan error) {
 	t.Fatal("the server did not register with jobs.enabled false")
 }
 
-// scrape returns what /metrics of the process answers.
+// scrape returns what /metrics of the process answers. The listener may
+// come up a moment after the registration.
 func scrape(t *testing.T, addr string) string {
 	t.Helper()
 
 	resp, err := http.Get("http://" + addr + "/metrics")
+	for end := time.Now().Add(10 * time.Second); err != nil && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+
+		resp, err = http.Get("http://" + addr + "/metrics")
+	}
+
 	if err != nil {
 		t.Fatal(err)
 	}

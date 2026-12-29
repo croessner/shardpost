@@ -181,7 +181,10 @@ type sharedPush struct {
 	// maxWatches is how many watches the follower holds at most.
 	maxWatches int
 
-	fp      string
+	fp string
+	// unread are the owners whose accounts could not be read; while there
+	// are any, the next poll reads the accounts again.
+	unread  *unreadOwners
 	accts   map[string]*sharedTrack
 	notices string
 
@@ -277,7 +280,8 @@ func (sp *sharedPush) pushFingerprint() string {
 
 // rebuild reads the shared accounts again, as the session resource does,
 // and returns the StateChange entries of the accounts that appeared and
-// went (report false: none, for the first read).
+// went (report false: none, for the first read). An account that cannot
+// be read now has not gone: it stays as it is until it can.
 func (sp *sharedPush) rebuild(report bool) map[string]map[string]string {
 	sp.fp = sp.pushFingerprint()
 
@@ -287,13 +291,10 @@ func (sp *sharedPush) rebuild(report bool) map[string]map[string]string {
 		return out
 	}
 
-	now := map[string]*account{}
-	for _, a := range sp.srv.sharedAccounts(sp.sess) {
-		now[a.id] = a
-	}
+	now := sp.read()
 
 	for id, t := range sp.accts {
-		if _, ok := now[id]; ok {
+		if _, ok := now[id]; ok || sp.unread.has(t.a.owner) {
 			continue
 		}
 
@@ -339,6 +340,27 @@ func (sp *sharedPush) rebuild(report bool) map[string]map[string]string {
 	return out
 }
 
+// read opens the shared accounts, as the session resource lists them, by
+// account id.
+func (sp *sharedPush) read() map[string]*account {
+	if sp.sess.views != nil {
+		// The views live as long as the follower; each read of the
+		// accounts is a request of its own.
+		sp.sess.views.lookups = 0
+	}
+
+	accounts, left := sp.srv.sharedAccounts(sp.sess)
+	left.log(sp.sess, sp.unread)
+	sp.unread = left
+
+	now := map[string]*account{}
+	for _, a := range accounts {
+		now[a.id] = a
+	}
+
+	return now
+}
+
 // drop stops following an account.
 func (sp *sharedPush) drop(id string, t *sharedTrack) {
 	if t.release != nil {
@@ -357,7 +379,7 @@ func sortedAccountIDs(m map[string]*account) []string {
 	}
 
 	sort.Slice(ids, func(i, j int) bool {
-		pi, pj := ids[i] == model.PublicNamespace, ids[j] == model.PublicNamespace
+		pi, pj := m[ids[i]].public, m[ids[j]].public
 		if pi != pj {
 			return pj
 		}
@@ -540,7 +562,7 @@ func (sp *sharedPush) check(full bool) map[string]map[string]string {
 
 	var out map[string]map[string]string
 
-	if full && sp.sharingOn() && sp.pushFingerprint() != sp.fp {
+	if full && sp.sharingOn() && (sp.unread.any() || sp.pushFingerprint() != sp.fp) {
 		out = sp.rebuild(true)
 	} else {
 		out = sp.checkAccounts(full, dirty)
@@ -594,7 +616,7 @@ func (sp *sharedPush) checkNotices(out map[string]map[string]string) {
 		n = stateString(0)
 	}
 
-	out[accountID(sp.sess.account)] = map[string]string{typeShareNotification: n}
+	out[sp.sess.personalID()] = map[string]string{typeShareNotification: n}
 }
 
 // sortedTrackIDs are the ids of the tracks in order.
@@ -619,7 +641,7 @@ func (sp *sharedPush) all() map[string]map[string]string {
 	}
 
 	if sp.notices != "" {
-		out[accountID(sp.sess.account)] = map[string]string{typeShareNotification: sp.notices}
+		out[sp.sess.personalID()] = map[string]string{typeShareNotification: sp.notices}
 	}
 
 	return out
