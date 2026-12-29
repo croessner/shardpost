@@ -2,11 +2,14 @@ package lmtpd
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
+	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/emersion/go-smtp"
 
@@ -270,5 +273,59 @@ func TestLMTPRcptBeforeAuth(t *testing.T) {
 
 	if err := c.Mail("sender@example.org", nil); !hasStatus(err, 530, smtp.EnhancedCode{5, 7, 0}) {
 		t.Fatalf("MAIL before AUTH: %v, want 530 5.7.0", err)
+	}
+}
+
+// TestLMTPLongLines: a message with a line longer than SMTP allows is
+// accepted, with DATA and with BDAT, also when a chunk arrives together
+// with its command.
+func TestLMTPLongLines(t *testing.T) {
+	addr, _ := serve(t)
+	head, line := "Subject: long\r\n\r\n", strings.Repeat("x", 100000)+"\r\n"
+	bdat := func(p, last string) string { return fmt.Sprintf("BDAT %d%s\r\n%s", len(p), last, p) }
+
+	for name, parts := range map[string][]string{
+		"DATA":        {"DATA\r\n", head + line + ".\r\n"},
+		"one chunk":   {bdat(head+line, " LAST")},
+		"more chunks": {bdat(head, ""), bdat(line, ""), bdat(line, " LAST")},
+	} {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		c := textproto.NewConn(conn)
+
+		say := func(cmd string, code int) {
+			t.Helper()
+
+			if _, err := io.WriteString(conn, cmd); err != nil {
+				t.Fatal(name, err)
+			}
+
+			if _, _, err := c.ReadResponse(code); err != nil {
+				t.Fatalf("%s: %.20q: %v", name, cmd, err)
+			}
+		}
+
+		if _, _, err := c.ReadResponse(220); err != nil {
+			t.Fatal(err)
+		}
+
+		say("LHLO client.example\r\n", 250)
+		say("MAIL FROM:<sender@example.org>\r\n", 250)
+		say("RCPT TO:<ok@example.org>\r\n", 250)
+
+		for i, p := range parts {
+			code := 250
+			if name == "DATA" && i == 0 {
+				code = 354
+			}
+
+			say(p, code)
+		}
+
+		_ = c.Close()
 	}
 }

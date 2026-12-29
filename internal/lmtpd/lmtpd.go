@@ -51,6 +51,13 @@ const (
 	msgTooLarge = "Message too large"
 )
 
+// maxLineLength bounds a line. go-smtp applies it to message lines as well,
+// and closes the connection at a longer one; with BDAT that depends on how
+// the bytes arrive. Messages with long lines exist, and the server before
+// this one has accepted them, so the bound only keeps a peer from filling
+// the memory with a command.
+const maxLineLength = 8 << 20
+
 // NewServer builds an LMTP server on addr. tlsConfig enables STARTTLS;
 // insecureAuth allows the service AUTH before STARTTLS.
 func NewServer(addr string, be *Backend, tlsConfig *tls.Config, insecureAuth bool) *smtp.Server {
@@ -64,6 +71,7 @@ func NewServer(addr string, be *Backend, tlsConfig *tls.Config, insecureAuth boo
 	s.EnableSMTPUTF8 = true
 	s.MaxMessageBytes = cephstore.MaxMessageLen
 	s.MaxRecipients = 100
+	s.MaxLineLength = maxLineLength
 
 	return s
 }
