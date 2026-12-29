@@ -548,8 +548,7 @@ func TestAccountIDPushOutage(t *testing.T) {
 	late := newSharedPush(f.s, sess, sp.hub, 9)
 	defer late.close()
 
-	fo := &follow{shared: late, named: true, unsettled: map[string]map[string]string{uidAlice: saved[uidAlice], "left": {typeEmail: "1"},
-		"alice": {typeEmail: "1"}}} // from before the switch
+	fo := &follow{shared: late, unsettled: map[string]map[string]string{uidAlice: saved[uidAlice], "left": {typeEmail: "1"}}}
 
 	if got := changedStates(saved, late.all()); len(got) != 0 || late.accts[uidAlice] != nil || fo.settle() != nil {
 		t.Errorf("a new follower reports %v, following %v", got, late.accts)
@@ -577,9 +576,12 @@ func checkUnsettled(t *testing.T, fo *follow) {
 	t.Helper()
 
 	// A watcher that ends before that leaves them to the next one.
-	if got := fo.states(); got["left"][typeEmail] != "1" || got["alice"][typeEmail] != "1" ||
-		got[uidAlice][typeEmail] != fo.shared.all()[uidAlice][typeEmail] {
+	if got := fo.states(); got["left"][typeEmail] != "1" || got[uidAlice][typeEmail] != fo.shared.all()[uidAlice][typeEmail] {
 		t.Errorf("states to save: %v", got)
+	}
+
+	if !fo.leftOver() {
+		t.Error("nothing left over")
 	}
 
 	if got := fo.settle(); len(got) != 1 || got["left"][typeEmail] != stateRevoked || fo.settle() != nil {
@@ -588,18 +590,6 @@ func checkUnsettled(t *testing.T, fo *follow) {
 
 	if got := fo.states(); got["left"] != nil || fo.leftOver() {
 		t.Errorf("states to save once settled: %v", got)
-	}
-
-	// With every id from the backend, one that reads like the name of an
-	// account that stays is still the id of one that went.
-	fo.named, fo.unsettled = false, map[string]map[string]string{"alice": {typeEmail: "1"}}
-
-	if !fo.leftOver() {
-		t.Error("nothing left over")
-	}
-
-	if got := fo.settle(); len(got) != 1 || got["alice"][typeEmail] != stateRevoked {
-		t.Errorf("settled ids with %v", got)
 	}
 }
 
@@ -621,8 +611,8 @@ func checkGone(t *testing.T, f *sharing, d *uidDirectory, sp *sharedPush) {
 	}
 }
 
-// TestAccountIDPushOldKeys: the backlog of a subscription names no
-// account by an id from before the switch.
+// TestAccountIDPushOldKeys: the backlog of a subscription names only
+// accounts the user has now.
 func TestAccountIDPushOldKeys(t *testing.T) {
 	f := newSharing(t, withIDs(newUIDDirectory()))
 
@@ -918,8 +908,7 @@ func TestAccountIDMoved(t *testing.T) {
 }
 
 // TestAccountIDSettledOnce: a watcher that finds an account gone reports
-// it and asks for one save, and so does one whose record does not say that
-// it holds ids; one that finds nothing new asks for none.
+// it and asks for one save; one that finds nothing new asks for none.
 func TestAccountIDSettledOnce(t *testing.T) {
 	f := newSharing(t, withIDs(newUIDDirectory()))
 	w := &worker{srv: f.s, o: WorkerOptions{Store: f.store, Log: f.s.o.Log}}
@@ -935,8 +924,8 @@ func TestAccountIDSettledOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, save := range map[string]bool{"account gone": true, "unmarked": true, "nothing new": false} {
-		fo := &follow{shared: sp, named: name == "unmarked", last: last, digest: sp.digest(), unsettled: sp.all(), views: sess.views}
+	for name, save := range map[string]bool{"account gone": true, "nothing new": false} {
+		fo := &follow{shared: sp, last: last, digest: sp.digest(), unsettled: sp.all(), views: sess.views}
 		if name == "account gone" {
 			fo.unsettled["left"] = map[string]string{typeEmail: "1"}
 		}
