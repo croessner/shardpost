@@ -99,6 +99,18 @@ func New(o Options) (*Service, error) {
 
 const recordPrefix = "calendar/msg/"
 
+// record is a waiting message with the place of its entry in the queue.
+// The place in the record counts: an entry elsewhere is a leftover of a
+// worker that stopped, or lost its lease, between its two writes.
+type record struct {
+	Message
+
+	Due time.Time `json:"due"`
+	Gen uint64    `json:"attempts,omitempty"`
+}
+
+func (r *record) key() model.DueKey { return model.DueKey{Due: r.Due, Gen: r.Gen} }
+
 // recordKey is the admin store key of the record of a queue id.
 func recordKey(eid string) string {
 	owner, _ := ownerOf(eid)
@@ -111,9 +123,11 @@ func count(result string) { metrics.CalendarMessages.WithLabelValues(result).Inc
 // Delivered queues the calendar part of a message that was stored for
 // account, if it has one. It never fails the delivery: an error is
 // logged, and the message is in the mailbox.
-func (s *Service) Delivered(account string, raw []byte) {
+//
+// wanted is asked only for a message with such a part.
+func (s *Service) Delivered(account string, raw []byte, wanted func() bool) {
 	m := Extract(raw, s.o.Authserv)
-	if m == nil {
+	if m == nil || !wanted() {
 		return
 	}
 
@@ -140,14 +154,16 @@ func (s *Service) Delivered(account string, raw []byte) {
 // put writes the entry and then the record, so that no record is ever
 // without an entry.
 func (s *Service) put(m *Message) error {
-	raw, err := json.Marshal(m)
+	r := record{Message: *m, Due: m.Received}
+
+	raw, err := json.Marshal(&r)
 	if err != nil {
 		return err
 	}
 
 	eid := m.Account + "/" + model.NewGUID()
 
-	if err := s.q.Move(eid, nil, &model.DueKey{Due: m.Received}); err != nil {
+	if err := s.q.Move(eid, nil, new(r.key())); err != nil {
 		return fmt.Errorf("queue: %w", err)
 	}
 
@@ -364,7 +380,7 @@ func (s *Service) handle(ctx context.Context, e model.DueEntry) {
 		return
 	}
 
-	var m Message
+	var m record
 	if err := json.Unmarshal(raw, &m); err != nil {
 		log.Error("calendar: a queued message cannot be read and is dropped", "err", err)
 		count(resultError)
@@ -373,7 +389,12 @@ func (s *Service) handle(ctx context.Context, e model.DueEntry) {
 		return
 	}
 
-	out, err := s.o.Server.Deliver(ctx, &m)
+	if !model.SameDueKey(m.key(), e.DueKey) {
+		s.move(e, m.key(), log)
+		return
+	}
+
+	out, err := s.o.Server.Deliver(ctx, &m.Message)
 
 	var refused *RefusedError
 
@@ -397,9 +418,52 @@ func (s *Service) handle(ctx context.Context, e model.DueEntry) {
 		next := model.DueKey{Due: s.o.Now().Add(backoff(e.Gen)), Gen: e.Gen + 1}
 		log.Warn("calendar: message not handed over", "message_id", m.MessageID, "next", next.Due, "err", err)
 
-		if err := s.q.Move(e.ID, []model.DueKey{e.DueKey}, &next); err != nil {
+		if err := s.postpone(e, next); err != nil {
 			log.Warn("calendar: reschedule", "err", err)
 		}
+	}
+}
+
+// postpone writes the time of the next attempt into the record and then
+// moves the entry there. Only the first of two workers that made the same
+// attempt sets it; the other one's entry goes to the same place.
+func (s *Service) postpone(e model.DueEntry, next model.DueKey) error {
+	there := false
+
+	err := s.o.KV.Update(recordKey(e.ID), func(cur []byte) ([]byte, error) {
+		if there = cur != nil; !there {
+			return nil, nil
+		}
+
+		var r record
+		if err := json.Unmarshal(cur, &r); err != nil {
+			return nil, err
+		}
+
+		if !model.SameDueKey(r.key(), e.DueKey) {
+			next = r.key()
+			return cur, nil
+		}
+
+		r.Due, r.Gen = next.Due, next.Gen
+
+		return json.Marshal(&r)
+	})
+	if err != nil {
+		return err
+	}
+
+	if !there {
+		return s.q.Move(e.ID, []model.DueKey{e.DueKey}, nil)
+	}
+
+	return s.q.Move(e.ID, []model.DueKey{e.DueKey}, &next)
+}
+
+// move puts an entry where its record says.
+func (s *Service) move(e model.DueEntry, to model.DueKey, log *slog.Logger) {
+	if err := s.q.Move(e.ID, []model.DueKey{e.DueKey}, &to); err != nil {
+		log.Warn("calendar: reschedule", "err", err)
 	}
 }
 

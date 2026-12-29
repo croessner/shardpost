@@ -96,10 +96,11 @@ type Service struct {
 	// DeliveredToFinal is the envelope recipient, DeliveredToNone or ""
 	// none (server.lmtp_delivered_to).
 	DeliveredTo string
-	// Calendar is told about every message stored in a mailbox of the
-	// account other than the one for junk; nil: nobody is.
+	// Calendar is told about every stored message; nil: nobody is. If it
+	// is of interest there, wanted says whether it lies in a mailbox of
+	// the account other than the one for junk.
 	Calendar interface {
-		Delivered(account string, raw []byte)
+		Delivered(account string, raw []byte, wanted func() bool)
 	}
 	// Hostname names this server in generated reports (the
 	// Reporting-UA of a rejection); "" uses the recipient's domain.
@@ -292,14 +293,14 @@ func (r *run) calendar(stored []Stored) {
 		return
 	}
 
-	junk, _ := mailboxWithUse(r.u, `\Junk`)
-	public := r.svc.PublicPrefix
+	r.svc.Calendar.Delivered(r.req.Account, r.req.Raw, func() bool {
+		junk, _ := mailboxWithUse(r.u, `\Junk`)
+		public := r.svc.PublicPrefix
 
-	if slices.ContainsFunc(stored, func(s Stored) bool {
-		return s.Mailbox != junk && (public == "" || !strings.HasPrefix(s.Mailbox, public))
-	}) {
-		r.svc.Calendar.Delivered(r.req.Account, r.req.Raw)
-	}
+		return slices.ContainsFunc(stored, func(s Stored) bool {
+			return s.Mailbox != junk && (public == "" || !strings.HasPrefix(s.Mailbox, public))
+		})
+	})
 }
 
 // checkExplicit verifies a mailbox the caller named itself. Unlike a

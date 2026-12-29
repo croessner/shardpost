@@ -594,7 +594,7 @@ func logFTSLayout(log *slog.Logger, settings *config.Config, store *cephstore.St
 
 // use gives the listeners what the background workers share with them.
 func (srv *servers) use(bg *background) {
-	if bg.calendar != nil {
+	if bg.calendarOn {
 		srv.delivery.Calendar = bg.calendar
 	}
 

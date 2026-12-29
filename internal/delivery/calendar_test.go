@@ -9,8 +9,10 @@ import (
 // calendarLog records what the calendar service is told.
 type calendarLog []string
 
-func (c *calendarLog) Delivered(account string, raw []byte) {
-	*c = append(*c, account+" "+string(raw))
+func (c *calendarLog) Delivered(account string, raw []byte, wanted func() bool) {
+	if wanted() {
+		*c = append(*c, account+" "+string(raw))
+	}
 }
 
 // TestCalendar: the calendar service gets what lies in a mailbox of the

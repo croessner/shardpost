@@ -169,6 +169,8 @@ func wantLeft(t *testing.T, s *Service, kv *memstore.AdminKV, n int) {
 
 func never() bool { return false }
 
+func always() bool { return true }
+
 func TestQueue(t *testing.T) {
 	now := time.Now()
 	srv := &server{err: errors.New("down")}
@@ -176,10 +178,11 @@ func TestQueue(t *testing.T) {
 	raw := invitation("Authentication-Results: mx.example.net; dmarc=pass header.from=example.org\r\nFrom: ann@example.org\r\n",
 		"text/calendar; method=REQUEST", event)
 
-	s.Delivered("bob/x@example.org", []byte("From: ann@example.org\r\n\r\ntext\r\n"))
+	s.Delivered("bob/x@example.org", []byte("From: ann@example.org\r\n\r\ntext\r\n"), always)
+	s.Delivered("bob/x@example.org", raw, never)
 	wantLeft(t, s, kv, 0)
 
-	s.Delivered("bob/x@example.org", raw)
+	s.Delivered("bob/x@example.org", raw, always)
 	wantLeft(t, s, kv, 1)
 
 	// Down: tried again, not at once.
@@ -204,14 +207,14 @@ func TestQueue(t *testing.T) {
 	// A final refusal is not repeated.
 	srv.err = &RefusedError{Status: 400}
 
-	s.Delivered("bob", raw)
+	s.Delivered("bob", raw, always)
 	s.round(t.Context(), never)
 	wantLeft(t, s, kv, 0)
 
 	// Given up when the time is over.
 	srv.err = errors.New("down")
 
-	s.Delivered("bob", raw)
+	s.Delivered("bob", raw, always)
 
 	for range 3 {
 		s.round(t.Context(), never)
@@ -222,9 +225,9 @@ func TestQueue(t *testing.T) {
 	wantLeft(t, s, kv, 0)
 
 	// Purging one account leaves the others.
-	s.Delivered("bob", raw)
-	s.Delivered("bob", raw)
-	s.Delivered("ann", raw)
+	s.Delivered("bob", raw, always)
+	s.Delivered("bob", raw, always)
+	s.Delivered("ann", raw, always)
 
 	if n, err := s.PurgeAccount("bob"); n != 2 || err != nil {
 		t.Fatal(n, err)
@@ -233,12 +236,73 @@ func TestQueue(t *testing.T) {
 	wantLeft(t, s, kv, 1)
 }
 
+// TestLostLease: a worker that lost its lease during an attempt leaves
+// neither a second entry nor a message that nobody finds.
+func TestLostLease(t *testing.T) {
+	now := time.Now()
+	srv := &server{err: errors.New("down")}
+	s, kv := newService(t, Options{Server: srv, Now: func() time.Time { return now }})
+	raw := invitation("", "text/calendar; method=REQUEST", event)
+
+	due := func() model.DueEntry {
+		t.Helper()
+
+		es, err := s.q.DueAfter(now.Add(1000*time.Hour), "", 10)
+		if err != nil || len(es) != 1 {
+			t.Fatal(es, err)
+		}
+
+		return es[0]
+	}
+
+	// Both try it, one after the other here, and both put it off.
+	s.Delivered("bob", raw, always)
+
+	e := due()
+	s.handle(t.Context(), e)
+
+	first := due()
+	now = now.Add(time.Second)
+
+	if err := s.postpone(e, model.DueKey{Due: now.Add(time.Minute), Gen: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := due(); !model.SameDueKey(got.DueKey, first.DueKey) {
+		t.Fatalf("moved to %v from %v", got, first)
+	}
+
+	// One stops after the record: the entry follows it without an attempt.
+	if err := s.q.Move(e.ID, []model.DueKey{first.DueKey}, &e.DueKey); err != nil {
+		t.Fatal(err)
+	}
+
+	n := srv.count()
+
+	s.round(t.Context(), never)
+
+	if got := due(); !model.SameDueKey(got.DueKey, first.DueKey) || srv.count() != n {
+		t.Fatalf("%v, %d attempts", got, srv.count()-n)
+	}
+
+	// The other one succeeded in the meantime.
+	if err := s.o.KV.Update(recordKey(e.ID), func([]byte) ([]byte, error) { return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.postpone(first, model.DueKey{Due: now, Gen: 2}); err != nil {
+		t.Fatal(err)
+	}
+
+	wantLeft(t, s, kv, 0)
+}
+
 func TestQueueBounds(t *testing.T) {
 	now := time.Now()
 	srv := &server{}
 	s, kv := newService(t, Options{Server: srv, MaxBytes: 20, Now: func() time.Time { return now }})
 
-	s.Delivered("bob", invitation("", "text/calendar; method=REQUEST", event))
+	s.Delivered("bob", invitation("", "text/calendar; method=REQUEST", event), always)
 	wantLeft(t, s, kv, 0)
 
 	// An entry without a record is left to its writer first.
@@ -276,7 +340,7 @@ func TestRun(t *testing.T) {
 	go func() { defer close(done); s.Run(ctx) }()
 
 	time.Sleep(50 * time.Millisecond)
-	s.Delivered("bob", invitation("", "text/calendar; method=REQUEST", event))
+	s.Delivered("bob", invitation("", "text/calendar; method=REQUEST", event), always)
 
 	select {
 	case <-srv.called:

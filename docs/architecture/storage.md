@@ -901,7 +901,7 @@ pool).
 | `kv.jmap/sendq/<account>/<id>` | the record of a delayed JMAP submission ([below](#delayed-submissions)) |
 | `ix.submission/…` | due queue of the delayed JMAP submissions |
 | `ix.submission/p<n>/lock` | cls_lock of partition `n` of the submission worker |
-| `kv.calendar/msg/<account>/<id>` | the calendar part of a delivered message that waits for the calendar server (`calendar.url`), written once |
+| `kv.calendar/msg/<account>/<id>` | the calendar part of a delivered message that waits for the calendar server (`calendar.url`), with the time of its next attempt and the number of attempts made; an entry of the queue that says otherwise is moved to where the record says |
 | `ix.calendar/…` | due queue of these messages, keys `<due>/<account>/<id>/<attempts>`: the entry comes before its record and goes after it; a purge of the account removes both |
 | `ix.calendar/lock` | cls_lock of the worker that hands them over |
 

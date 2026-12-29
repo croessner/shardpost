@@ -32,6 +32,9 @@ type background struct {
 	// calendar queues the messages for the calendar server (nil without
 	// calendar.url).
 	calendar *calmail.Service
+	// calendarOn says that there is a calendar server; without one the
+	// queue is only there for a purge.
+	calendarOn bool
 	// jobs is the job manager (nil without the job system), learning the
 	// learning queue (nil without one): what the admin API administers.
 	jobs     *jobs.Manager
@@ -228,25 +231,24 @@ func warnNoRunner(log *slog.Logger, kv *cephstore.AdminKV) {
 }
 
 // startCalendar opens the queue of the messages for the calendar server
-// and, with run, hands them over in this process.
+// and, with run, hands them over in this process. The queue is opened even
+// without a calendar server, so that a purge removes what an earlier
+// configuration left.
 func (b *background) startCalendar(ctx context.Context, log *slog.Logger, settings *config.Config, store *cephstore.Store, run bool) error {
 	c := settings.Calendar
-	if !c.Enabled() {
-		return nil
-	}
-
-	client, err := calmail.NewClient(c.URL, c.Token, c.CA, sec(c.TimeoutSeconds))
-	if err != nil {
-		return err
-	}
+	b.calendarOn = c.Enabled()
 
 	kv, err := store.AdminKV()
 	if err != nil {
 		return fmt.Errorf("calendar queue: admin store: %w", err)
 	}
 
-	svc, err := calmail.New(calmail.Options{KV: kv, Server: client, Authserv: c.AuthservID, MaxBytes: int(c.MaxBytes),
-		RetryFor: sec(c.RetrySeconds), Log: log.With("component", "calendar")})
+	if !b.calendarOn && kv.ConfiguredMode() == model.KVIndexOff {
+		kv.Close()
+		return nil
+	}
+
+	svc, err := newCalendar(c, kv, log)
 	if err != nil {
 		kv.Close()
 		return err
@@ -254,7 +256,7 @@ func (b *background) startCalendar(ctx context.Context, log *slog.Logger, settin
 
 	b.calendar, b.stops = svc, append(b.stops, kv.Close)
 
-	if !run {
+	if !run || !b.calendarOn {
 		return nil
 	}
 
@@ -273,6 +275,22 @@ func (b *background) startCalendar(ctx context.Context, log *slog.Logger, settin
 	})
 
 	return nil
+}
+
+func newCalendar(c config.Calendar, kv model.IndexedKV, log *slog.Logger) (*calmail.Service, error) {
+	o := calmail.Options{KV: kv, Authserv: c.AuthservID, MaxBytes: int(c.MaxBytes),
+		RetryFor: sec(c.RetrySeconds), Log: log.With("component", "calendar")}
+
+	if c.Enabled() {
+		client, err := calmail.NewClient(c.URL, c.Token, c.CA, sec(c.TimeoutSeconds))
+		if err != nil {
+			return nil, err
+		}
+
+		o.Server = client
+	}
+
+	return calmail.New(o)
 }
 
 // startSubmissionQueue opens the delayed submission queue (scaling plan
