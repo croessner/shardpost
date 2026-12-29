@@ -58,7 +58,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: push
-          image: docker.io/chrroessner/shardpost:0.58.0@sha256:a2276637c0b5b5c5cf972be4926b0f7907cb2e23f7114b2d6967dd660b5cbc41
+          image: docker.io/chrroessner/shardpost:0.58.1@sha256:28b67521c8f974efc868d812125743803386a57a906c4061fdd81b9d7fac2c8e
           imagePullPolicy: IfNotPresent
           args: ["push"]
           env:
