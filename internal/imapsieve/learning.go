@@ -204,7 +204,10 @@ type LearningWorker struct {
 	// (an entry is removed at 0), slots the bound of the runners, wg
 	// waits for them; jobCtx is their context, cut off by cancelJobs at
 	// the end of the shutdown grace.
-	inflight   map[string]struct{}
+	inflight map[string]struct{}
+	// ended are the jobs that left the in-flight set since the page at
+	// hand was listed: the listed copy of them is out of date.
+	ended      map[string]struct{}
 	owners     map[string]int
 	slots      chan struct{}
 	wg         sync.WaitGroup
@@ -214,7 +217,7 @@ type LearningWorker struct {
 
 // NewLearningWorker builds a worker for queue q.
 func NewLearningWorker(c config.Learning, q Queue, programs Programs) *LearningWorker {
-	w := &LearningWorker{Config: c, Queue: q, Programs: programs, inflight: map[string]struct{}{}, owners: map[string]int{}}
+	w := &LearningWorker{Config: c, Queue: q, Programs: programs, inflight: map[string]struct{}{}, ended: map[string]struct{}{}, owners: map[string]int{}}
 
 	if n := w.concurrency(); n > 1 {
 		w.slots = make(chan struct{}, n)
@@ -465,6 +468,10 @@ func (w *LearningWorker) step(ctx context.Context, lease model.Lease) {
 // list reads one page of due jobs: from the cursor on with a paged
 // queue, the first page (and no further) otherwise.
 func (w *LearningWorker) list(cursor string) ([]Job, string, error) {
+	w.mu.Lock()
+	clear(w.ended)
+	w.mu.Unlock()
+
 	if pq, ok := w.Queue.(PagedQueue); ok {
 		return pq.ListAfter(cursor)
 	}
@@ -563,12 +570,18 @@ func (w *LearningWorker) dispatch(ctx context.Context, lease model.Lease, j Job)
 }
 
 // admit takes the job into the in-flight set and its owner's semaphore
-// (count 1), or reports that it cannot run now.
+// (count 1), or reports that it cannot run now. A job that ended since it
+// was listed waits for the next listing: it is gone, or has another due
+// time and count of attempts.
 func (w *LearningWorker) admit(j Job) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	if _, running := w.inflight[j.ID]; running || w.owners[j.Owner] > 0 {
+		return false
+	}
+
+	if _, ended := w.ended[j.ID]; ended {
 		return false
 	}
 
@@ -585,6 +598,7 @@ func (w *LearningWorker) done(j Job) {
 	defer w.mu.Unlock()
 
 	delete(w.inflight, j.ID)
+	w.ended[j.ID] = struct{}{}
 
 	if w.owners[j.Owner]--; w.owners[j.Owner] <= 0 {
 		delete(w.owners, j.Owner)

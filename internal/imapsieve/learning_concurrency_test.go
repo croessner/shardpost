@@ -459,3 +459,30 @@ func TestLearningPagesPastABusyOwner(t *testing.T) {
 
 	stepUntilEmpty(t, w, q.syncQueue, 15*time.Second)
 }
+
+// TestLearningStaleListing: a job that ended after it was listed is not
+// started again from the listed copy.
+func TestLearningStaleListing(t *testing.T) {
+	q := newSyncQueue()
+	p := newSlowPrograms(time.Millisecond)
+	w := concurrentWorker(2, q, p)
+
+	enqueueOwner(t, w, "alice", 1, "spam")
+
+	jobs, _, err := w.list("")
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("%d jobs, %v", len(jobs), err)
+	}
+
+	for pass, want := range []int{0, 1} {
+		if skipped, ok := w.pass(t.Context(), testLease{}, jobs); skipped != want || !ok {
+			t.Errorf("pass %d skipped %d jobs, want %d", pass, skipped, want)
+		}
+
+		w.wg.Wait()
+	}
+
+	if _, _, ids := p.snapshot(); len(ids) != 1 || ids["alice/1/spam"] != 1 {
+		t.Errorf("runs: %v", ids)
+	}
+}
