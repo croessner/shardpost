@@ -20,7 +20,7 @@ services:
       retries: 90
 
   shardpost:
-    image: ${SHARDPOST_IMAGE:-docker.io/chrroessner/shardpost:0.56.0}
+    image: ${SHARDPOST_IMAGE:-docker.io/chrroessner/shardpost:0.56.1}
     platform: ${SHARDPOST_PLATFORM:-linux/amd64}
     network_mode: "service:ceph"
     depends_on:

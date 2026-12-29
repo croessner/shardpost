@@ -61,7 +61,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: populate
-          image: docker.io/chrroessner/shardpost:0.56.0@sha256:06ebd7091a27b4bb5f3c1ba216ba2dfb2c1e916156cc85fe1b9db7448e9c31d3
+          image: docker.io/chrroessner/shardpost:0.56.1@sha256:6ab4a9e6eb51517c9ef0215c9f8655f175e93f7adf27c29a12c4d27972854469
           args: ["bench", "populate",
                  "--index-pool", "shardpost-load-index", "--data-pool", "shardpost-load-data",
                  "--prefix", "bench-", "--accounts", "1000", "--messages", "50", "--parallel", "4"]
@@ -102,7 +102,7 @@ spec:
               mountPath: /tmp
       containers:
         - name: measure
-          image: docker.io/chrroessner/shardpost:0.56.0@sha256:06ebd7091a27b4bb5f3c1ba216ba2dfb2c1e916156cc85fe1b9db7448e9c31d3
+          image: docker.io/chrroessner/shardpost:0.56.1@sha256:6ab4a9e6eb51517c9ef0215c9f8655f175e93f7adf27c29a12c4d27972854469
           args: ["bench", "measure",
                  "--index-pool", "shardpost-load-index", "--data-pool", "shardpost-load-data",
                  "--prefix", "bench-", "--probe-accounts", "20", "--probe-messages", "10",
