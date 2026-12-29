@@ -154,10 +154,9 @@ type Options struct {
 	// Shard, when set, restricts the front-end to the accounts the
 	// authentication backend assigns to this shard.
 	Shard ShardGate
-	// AccountIDAttribute names the attribute of the authentication result
-	// that carries the account id clients see (accountIDs); empty takes
-	// the account name.
-	AccountIDAttribute string
+	// AccountID is where the account ids clients see come from; the zero
+	// value is the canonical account name (see accountid.go).
+	AccountID AccountIDSource
 	// Autocreate are the mailboxes an account gets besides its INBOX
 	// (server.autocreate), created when a client fetches the session.
 	Autocreate []provision.Folder
@@ -357,7 +356,7 @@ func New(o Options) *Server {
 		o.Load.RetryAfter = DefaultLoad.RetryAfter
 	}
 
-	s := &Server{o: o, mux: http.NewServeMux(), ids: newAccountIDs(o.AccountIDAttribute, o.Auth, o.Log),
+	s := &Server{o: o, mux: http.NewServeMux(), ids: newAccountIDs(o.AccountID, o.Auth, o.Log),
 		inAPI:    newLimiter("requests", o.Limits.MaxConcurrentRequests),
 		inUpload: newLimiter("uploads", o.Limits.MaxConcurrentUpload),
 		inDown:   newLimiter("downloads", o.Limits.MaxConcurrentDownloads),

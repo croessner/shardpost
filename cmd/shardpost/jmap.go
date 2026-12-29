@@ -87,10 +87,10 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 		Submission:    submission,
 		Quota:         jmapQuota(settings.Quota),
 		// Delivery sends the vacation reply, through its own relay.
-		VacationResponse:   settings.SMTP.Addr != "",
-		Autocreate:         autocreate(settings.Server.Autocreate),
-		Shard:              jmap.ShardGate{Attribute: strings.TrimSpace(settings.JMAP.ShardAttribute), Value: strings.TrimSpace(settings.JMAP.Shard)},
-		AccountIDAttribute: strings.TrimSpace(settings.JMAP.AccountIDAttribute),
+		VacationResponse: settings.SMTP.Addr != "",
+		Autocreate:       autocreate(settings.Server.Autocreate),
+		Shard:            jmap.ShardGate{Attribute: strings.TrimSpace(settings.JMAP.ShardAttribute), Value: strings.TrimSpace(settings.JMAP.Shard)},
+		AccountID:        accountIDSource(settings.JMAP),
 		// The scripts ManageSieve manages, compiled as ManageSieve does.
 		Sieve: &jmap.SieveOptions{Config: srv.sieveConfig, GlobalScripts: settings.Sieve.GlobalDir},
 		// The accounts other namespaces share, switched like the IMAP
@@ -111,11 +111,24 @@ func (srv *servers) setupJMAP(log *slog.Logger, settings *config.Config, store *
 	return nil
 }
 
-// checkAccountIDs refuses an account id attribute no backend delivers:
-// every login would fail.
+// accountIDSource maps the account id settings.
+func accountIDSource(c config.JMAP) jmap.AccountIDSource {
+	return jmap.AccountIDSource{Unique: c.AccountID == config.AccountIDUnique, Attribute: strings.TrimSpace(c.AccountIDAttribute)}
+}
+
+// checkAccountIDs refuses account id settings that contradict each other,
+// and an id no backend delivers: every login would fail.
 func checkAccountIDs(settings *config.Config) error {
-	if strings.TrimSpace(settings.JMAP.AccountIDAttribute) != "" && !strings.EqualFold(settings.Server.AuthBackend, "nauthilus") {
-		return fmt.Errorf("jmap.account_id_attribute needs server.auth_backend nauthilus: another backend delivers no attributes")
+	source := accountIDSource(settings.JMAP)
+
+	switch {
+	case source == jmap.AccountIDSource{}:
+		return nil
+	case settings.JMAP.AccountID == config.AccountIDAccount:
+		return fmt.Errorf("jmap.account_id account and jmap.account_id_attribute exclude each other")
+	case !strings.EqualFold(settings.Server.AuthBackend, "nauthilus"):
+		return fmt.Errorf("jmap.account_id unique_user_id and jmap.account_id_attribute need server.auth_backend nauthilus: " +
+			"another backend delivers no attributes")
 	}
 
 	return nil
@@ -234,7 +247,7 @@ func loadVAPID(c config.JMAPPush) (*webpush.VAPID, error) {
 }
 
 // pushAuth is the authenticator of the push worker: none without
-// jmap.push.check_accounts and jmap.account_id_attribute. Its lookups are
+// jmap.push.check_accounts and account ids from the backend. Its lookups are
 // cached like the servers' and flushed with them; stop ends following the
 // flush log.
 func pushAuth(ctx context.Context, log *slog.Logger, settings *config.Config, kv *cephstore.AdminKV) (auth.Authenticator, func(), error) {
@@ -242,7 +255,7 @@ func pushAuth(ctx context.Context, log *slog.Logger, settings *config.Config, kv
 		return nil, nil, err
 	}
 
-	if !settings.JMAP.Push.CheckAccounts && strings.TrimSpace(settings.JMAP.AccountIDAttribute) == "" {
+	if !settings.JMAP.Push.CheckAccounts && accountIDSource(settings.JMAP) == (jmap.AccountIDSource{}) {
 		return nil, func() {}, nil
 	}
 
@@ -328,10 +341,10 @@ func pushWorkerOptions(settings *config.Config, store *cephstore.Store) jmap.Wor
 		Scan:     sec(c.ScanSeconds),
 		Poll:     sec(c.PollSeconds),
 		// The shared accounts, built as the front-ends build them.
-		Sharing:            jmapSharing(settings),
-		AccountIDAttribute: strings.TrimSpace(settings.JMAP.AccountIDAttribute),
-		MaxSharedWatches:   int(c.MaxSharedWatches),
-		MaxWatches:         int(c.WorkerMaxWatches),
+		Sharing:          jmapSharing(settings),
+		AccountID:        accountIDSource(settings.JMAP),
+		MaxSharedWatches: int(c.MaxSharedWatches),
+		MaxWatches:       int(c.WorkerMaxWatches),
 		// The partitions.
 		LeaseTTL:           sec(c.LeaseSeconds),
 		Take:               sec(c.TakeSeconds),

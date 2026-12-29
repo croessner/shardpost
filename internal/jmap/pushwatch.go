@@ -237,7 +237,7 @@ func (f *follow) rebuildPending(u model.User, subs []*pushRecord, shared map[str
 	f.pending = map[string]map[string]map[string]string{}
 
 	// Only accounts the user has now: one that went is reported as
-	// revoked, and an id from before jmap.account_id_attribute was set
+	// revoked, and an id from before the source of the ids changed
 	// names nothing.
 	current := map[string]map[string]string{}
 
@@ -332,7 +332,7 @@ func (w *worker) saveState(u model.User, account string, f *follow, svc *partiti
 		live[rec.ID] = true
 	}
 
-	mine := pushSeen{Seq: f.last, Digest: f.digest, Shared: f.shared.all(), Epoch: f.epoch, Ack: map[string]pushAck{}}
+	mine := pushSeen{Seq: f.last, Digest: f.digest, Shared: f.states(), Epoch: f.epoch, Ack: map[string]pushAck{}}
 	if mine.Shared == nil {
 		mine.Shared = map[string]map[string]string{}
 	}
@@ -374,6 +374,20 @@ func (w *worker) saveState(u model.User, account string, f *follow, svc *partiti
 	}
 
 	f.reportPending(w, f.countBehind(subs))
+}
+
+// states are the shared states to save: those of now, and those not settled
+// yet, for the next watcher in case this one ends before they are.
+func (f *follow) states() map[string]map[string]string {
+	out := f.shared.all()
+
+	for id, states := range f.unsettled {
+		if _, ok := out[id]; !ok {
+			out[id] = states
+		}
+	}
+
+	return out
 }
 
 // adopt takes a stored record of a higher epoch over: its state and
@@ -422,7 +436,7 @@ func (w *worker) pushChanges(ctx context.Context, u model.User, account string, 
 	svc *partitionService, woke time.Time,
 ) roundResult {
 	subs := svc.subsOf(account)
-	before := f.last
+	before, open := f.last, f.unsettled != nil
 
 	changed, rollback := w.collect(u, account, f, full)
 	if rollback {
@@ -451,7 +465,8 @@ func (w *worker) pushChanges(ctx context.Context, u model.User, account string, 
 		}
 	}
 
-	res.moved = f.last != before || digest != f.digest
+	// Settling changes what is saved, though not the digest.
+	res.moved = f.last != before || digest != f.digest || open && f.unsettled == nil
 	f.digest = digest
 
 	return res
@@ -565,6 +580,12 @@ func (f *follow) settle() map[string]map[string]string {
 
 	gone := goneStates(f.unsettled, f.shared.all())
 	f.unsettled = nil
+
+	// Saved under its name, from before the ids came from the backend: the
+	// account is still there.
+	for _, t := range f.shared.accts {
+		delete(gone, t.a.owner)
+	}
 
 	return gone
 }

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ type uidDirectory struct {
 	// uids are the values per account; down makes every lookup fail
 	// temporarily, broken those of one account.
 	uids    map[string][]string
+	names   string // the unique user id field it names
 	down    bool
 	broken  string
 	lookups int
@@ -42,7 +44,7 @@ func (d *uidDirectory) result(name string) *auth.Result {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	return &auth.Result{Account: name, Attributes: map[string][]string{"UID": d.uids[name]}}
+	return &auth.Result{Account: name, Attributes: map[string][]string{"UID": d.uids[name]}, UniqueUserIDField: d.names}
 }
 
 func (d *uidDirectory) Authenticate(_ context.Context, r auth.Request) (*auth.Result, error) {
@@ -88,7 +90,7 @@ func newUIDDirectory() *uidDirectory {
 }
 
 func withIDs(d *uidDirectory) func(*Options) {
-	return func(o *Options) { o.Auth, o.AccountIDAttribute = d, "uid" }
+	return func(o *Options) { o.Auth, o.AccountID = d, AccountIDSource{Attribute: "uid"} }
 }
 
 // sessionJSON is the session resource, decoded.
@@ -309,7 +311,7 @@ func newIDCache(t *testing.T) (*uidDirectory, *accountIDs, *time.Time, func(name
 
 	now := time.Unix(1000, 0)
 	d := newUIDDirectory()
-	ids := newAccountIDs("uid", d, slog.New(slog.DiscardHandler))
+	ids := newAccountIDs(AccountIDSource{Attribute: "uid"}, d, slog.New(slog.DiscardHandler))
 	ids.now = func() time.Time { return now }
 
 	return d, ids, &now, func(name, want string) error {
@@ -406,7 +408,7 @@ func TestAccountIDBound(t *testing.T) {
 	_, ids, _, _ := newIDCache(t)
 
 	for i := range maxAccountIDs + 1 {
-		ids.remember(fmt.Sprint("u", i), fmt.Sprint("id", i))
+		ids.claim(fmt.Sprint("u", i), fmt.Sprint("id", i))
 	}
 
 	want := maxAccountIDs - maxAccountIDs/10 + 1
@@ -414,7 +416,7 @@ func TestAccountIDBound(t *testing.T) {
 		t.Errorf("%d names and %d ids, want %d", len(ids.byName), len(ids.byID), want)
 	}
 
-	ids.remember(fmt.Sprint("u", maxAccountIDs), fmt.Sprint("id", maxAccountIDs))
+	ids.claim(fmt.Sprint("u", maxAccountIDs), fmt.Sprint("id", maxAccountIDs))
 
 	if len(ids.byName) != want {
 		t.Errorf("an account known already displaced others: %d", len(ids.byName))
@@ -546,7 +548,8 @@ func TestAccountIDPushOutage(t *testing.T) {
 	late := newSharedPush(f.s, sess, sp.hub, 9)
 	defer late.close()
 
-	fo := &follow{shared: late, unsettled: map[string]map[string]string{uidAlice: saved[uidAlice], "left": {typeEmail: "1"}}}
+	fo := &follow{shared: late, unsettled: map[string]map[string]string{uidAlice: saved[uidAlice], "left": {typeEmail: "1"},
+		"alice": {typeEmail: "1"}}} // from before the switch
 
 	if got := changedStates(saved, late.all()); len(got) != 0 || late.accts[uidAlice] != nil || fo.settle() != nil {
 		t.Errorf("a new follower reports %v, following %v", got, late.accts)
@@ -573,8 +576,18 @@ func TestAccountIDPushOutage(t *testing.T) {
 func checkUnsettled(t *testing.T, fo *follow) {
 	t.Helper()
 
+	// A watcher that ends before that leaves them to the next one.
+	if got := fo.states(); got["left"][typeEmail] != "1" || got["alice"][typeEmail] != "1" ||
+		got[uidAlice][typeEmail] != fo.shared.all()[uidAlice][typeEmail] {
+		t.Errorf("states to save: %v", got)
+	}
+
 	if got := fo.settle(); len(got) != 1 || got["left"][typeEmail] != stateRevoked || fo.settle() != nil {
 		t.Errorf("settled with %v", got)
+	}
+
+	if got := fo.states(); got["left"] != nil {
+		t.Errorf("states to save once settled: %v", got)
 	}
 }
 
@@ -708,7 +721,7 @@ func TestAccountIDPush(t *testing.T) {
 		defer close(done)
 
 		_ = RunPushWorker(ctx, WorkerOptions{Store: f.store, KV: kv, Sender: sender, Instance: "w1", VAPIDPublicKey: vapid,
-			AccountIDAttribute: "uid", Directory: d,
+			AccountID: AccountIDSource{Attribute: "uid"}, Directory: d,
 			Sharing: f.s.o.Sharing, Scan: 50 * time.Millisecond, Verify: 20 * time.Millisecond,
 			Poll: 50 * time.Millisecond, Coalesce: 10 * time.Millisecond})
 	}()
@@ -742,5 +755,124 @@ func TestAccountIDPush(t *testing.T) {
 		if len(sc.Changed) != 1 || sc.Changed[c.id][typeEmail] == "" {
 			t.Errorf("push for %s: %+v", c.box, sc.Changed)
 		}
+	}
+}
+
+// TestAccountIDSource: the id is the attribute the backend names as the
+// unique user id. The configured one counts when the backend names none,
+// and also when it names one but the installation did not ask for that. A
+// named attribute without a value is not replaced by the configured one.
+func TestAccountIDSource(t *testing.T) {
+	res := func(field string) *auth.Result {
+		return &auth.Result{Account: "alice", UniqueUserIDField: field, Attributes: map[string][]string{"uid": {"u-1"}, "entryUUID": {"e-1"}}}
+	}
+
+	for _, c := range []struct {
+		source AccountIDSource
+		field  string
+		want   string // "" for no id
+	}{
+		{AccountIDSource{}, "uid", "alice"},
+		{AccountIDSource{Unique: true}, "uid", "u-1"},
+		{AccountIDSource{Unique: true}, "UID", "u-1"},
+		{AccountIDSource{Unique: true}, "", ""},
+		{AccountIDSource{Unique: true, Attribute: "entryUUID"}, "uid", "u-1"},
+		{AccountIDSource{Unique: true, Attribute: "entryUUID"}, "", "e-1"},
+		{AccountIDSource{Unique: true, Attribute: "entryUUID"}, "absent", ""},
+		{AccountIDSource{Attribute: "entryUUID"}, "uid", "e-1"},
+	} {
+		got, err := newAccountIDs(c.source, newUIDDirectory(), slog.New(slog.DiscardHandler)).fromResult(context.Background(), res(c.field))
+		if got != c.want || errors.Is(err, errNoAccountID) != (c.want == "") {
+			t.Errorf("%+v with %q named: %q %v, want %q", c.source, c.field, got, err, c.want)
+		}
+	}
+}
+
+// TestAccountIDNamedByBackend: changing from the configured attribute to
+// the one the backend names keeps every id a client sees when both are the
+// same attribute, before and after the backend starts to name it; without
+// any name there is no session.
+func TestAccountIDNamedByBackend(t *testing.T) {
+	f := newSharing(t)
+	d := newUIDDirectory()
+	server := func(source AccountIDSource) *Server {
+		return newTestServer(t, sharingOpts, func(o *Options) { o.Store, o.Auth, o.AccountID = f.store, d, source })
+	}
+
+	was := sessionJSON(t, server(AccountIDSource{Attribute: "uid"}))
+	both := server(AccountIDSource{Unique: true, Attribute: "uid"})
+
+	if now := sessionJSON(t, both); !reflect.DeepEqual(was, now) {
+		t.Errorf("session before the backend names the attribute: %+v -> %+v", was, now)
+	}
+
+	if w := do(t, server(AccountIDSource{Unique: true}), http.MethodGet, PathSession, ""); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("session without a named attribute: %d", w.Code)
+	}
+
+	d.names = "uid"
+
+	for _, s := range []*Server{both, server(AccountIDSource{Unique: true})} {
+		if now := sessionJSON(t, s); !reflect.DeepEqual(was, now) {
+			t.Errorf("session with the named attribute: %+v -> %+v", was, now)
+		}
+	}
+}
+
+// TestAccountIDTakenAtOnce: of two accounts with one id that log in at the
+// same time, one is refused.
+func TestAccountIDTakenAtOnce(t *testing.T) {
+	for range 200 {
+		d, ids, _, _ := newIDCache(t)
+		d.set("carol", uidAlice)
+
+		var (
+			wg      sync.WaitGroup
+			refused atomic.Int32
+		)
+
+		for _, name := range []string{"alice", "carol"} {
+			wg.Go(func() {
+				if _, err := ids.fromResult(t.Context(), d.result(name)); errors.Is(err, errNoAccountID) {
+					refused.Add(1)
+				}
+			})
+		}
+
+		wg.Wait()
+
+		if n := refused.Load(); n == 0 {
+			t.Fatal("both accounts got the id")
+		}
+	}
+}
+
+// TestAccountIDMoved: a request under an id that the owner no longer has
+// does not reach the owner's account, also when the id was known here; it
+// reaches the account that has it now.
+func TestAccountIDMoved(t *testing.T) {
+	d := newUIDDirectory()
+	f := newSharing(t, withIDs(d))
+	now := time.Now()
+	f.s.ids.now = func() time.Time { return now }
+
+	call := func(id string) (string, map[string]any) {
+		return callAs(t, f.s, "test", `,"`+CapMail+`"`, "Mailbox/get", `{"accountId":"`+id+`"}`)
+	}
+
+	if got, res := call(uidAlice); got == "error" {
+		t.Fatalf("alice's account: %v", res)
+	}
+
+	d.set("alice", "alice-new")
+
+	now = now.Add(2 * accountIDTTL)
+
+	if got, res := call(uidAlice); got != "error" || res["type"] != errAccountNotFound {
+		t.Errorf("the id alice had: %s %v", got, res)
+	}
+
+	if got, res := call("alice-new"); got == "error" || res["accountId"] != "alice-new" {
+		t.Errorf("the id alice has: %s %v", got, res)
 	}
 }

@@ -78,6 +78,7 @@ type nauthilusResponse struct {
 	OK           bool             `json:"ok"`
 	AccountField string           `json:"account_field"`
 	DisplayField string           `json:"display_name_field"`
+	UniqueField  string           `json:"unique_user_id_field"`
 	Attributes   map[string][]any `json:"attributes"`
 	Error        string           `json:"error"`
 	Session      string           `json:"-"`
@@ -290,6 +291,7 @@ type outcome struct {
 	wait         time.Duration
 	accountField string
 	displayField string
+	uniqueField  string
 	attributes   map[string][]string
 }
 
@@ -336,7 +338,7 @@ func (n *Nauthilus) call(ctx context.Context, mode string, body nauthilusRequest
 		return nil, fmt.Errorf("%w: nauthilus returned no account", ErrTemporary)
 	}
 
-	res := &Result{Account: strings.ToLower(strings.TrimSpace(account)), Attributes: o.attributes}
+	res := &Result{Account: strings.ToLower(strings.TrimSpace(account)), Attributes: o.attributes, UniqueUserIDField: strings.TrimSpace(o.uniqueField)}
 	if vals := o.attributes[o.displayField]; o.displayField != "" && len(vals) > 0 {
 		res.DisplayName = strings.TrimSpace(vals[0])
 	}
@@ -375,7 +377,7 @@ func (h httpTransport) call(ctx context.Context, mode string, body nauthilusRequ
 		return o, nil
 	}
 
-	o.ok, o.accountField, o.displayField = out.OK, out.AccountField, out.DisplayField
+	o.ok, o.accountField, o.displayField, o.uniqueField = out.OK, out.AccountField, out.DisplayField, out.UniqueField
 	if !out.OK && out.Error != "" {
 		o.temp, o.message = true, out.Error
 		return o, nil

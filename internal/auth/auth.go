@@ -43,6 +43,10 @@ type Result struct {
 	// DisplayName is the account holder's name, when the backend names
 	// the attribute that carries it (Nauthilus display_name_field).
 	DisplayName string
+	// UniqueUserIDField names the attribute that holds the account's
+	// unique and lasting id, when the backend says which one it is
+	// (Nauthilus unique_user_id_field).
+	UniqueUserIDField string
 	// Expiry is when the credential stops being valid, when the backend
 	// knows it (the exp claim of an introspected bearer token); zero
 	// means unknown. The auth cache keeps no entry beyond it.

@@ -68,7 +68,7 @@ func fakeAuthJSON(w http.ResponseWriter, r *http.Request, req map[string]any) {
 	pw, _ := req["password"].(string)
 	switch {
 	case user == "alice" && pw == "secret", user == "alice" && pw == "tok-123" && req["method"] == "xoauth2":
-		writeJSON(w, map[string]any{"ok": true, "account_field": "account", "backend": 2, "attributes": map[string]any{"account": []string{"Alice@Example.org"}, "mailShard": []string{"a"}}})
+		writeJSON(w, map[string]any{"ok": true, "account_field": "account", "unique_user_id_field": "mailShard", "backend": 2, "attributes": map[string]any{"account": []string{"Alice@Example.org"}, "mailShard": []string{"a"}}})
 	case user == "temp":
 		w.WriteHeader(500)
 		_, _ = w.Write([]byte(`{"error":"Temporary server problem, try again later"}`))
@@ -149,7 +149,7 @@ func testNauthilusPassword(t *testing.T, f *nauthilusFixture) {
 	n, ctx, client := f.n, f.ctx, f.client
 
 	res, err := n.Authenticate(ctx, Request{Username: "alice", Password: "secret", Mechanism: "PLAIN", Protocol: "imap", Client: client, TLS: true, Attempt: 1})
-	if err != nil || res.Account != "alice@example.org" {
+	if err != nil || res.Account != "alice@example.org" || res.UniqueUserIDField != "mailShard" {
 		t.Fatalf("%v %v", res, err)
 	}
 

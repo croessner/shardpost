@@ -790,6 +790,24 @@ func (s *Server) resolveAccount(sess *session, id string) (*account, *methodErro
 // the user's own pointers named it, so an id a client makes up opens
 // nothing.
 func (s *Server) sharedAccount(sess *session, id string) (*account, error) {
+	a, err := s.sharedAccountOnce(sess, id)
+	if err != nil || a == nil || a.id == id {
+		return a, err
+	}
+
+	// The owner had this id when it was last asked for and has another one
+	// now. The id may be somebody else's by now; it is never answered with
+	// the account that had it.
+	if a, err = s.sharedAccountOnce(sess, id); err != nil || a == nil || a.id != id {
+		return nil, err
+	}
+
+	return a, nil
+}
+
+// sharedAccountOnce is sharedAccount for what is known of the ids; opening
+// the account may show that it has another one.
+func (s *Server) sharedAccountOnce(sess *session, id string) (*account, error) {
 	owner, err := s.ownerOf(sess, id)
 	if err != nil {
 		return nil, err

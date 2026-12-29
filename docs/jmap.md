@@ -830,7 +830,7 @@ owner. The public account belongs to nobody and has none.
 A principal is an account of this server, of type `individual`. Its id
 is the canonical account name — the same string that is its ACL
 identifier and, where it is an address, its `email`, and its account id
-unless [`jmap.account_id_attribute`](#account-ids) is set — so a
+unless [`jmap.account_id`](#account-ids) says otherwise — so a
 principal id tells a caller nothing it does not already know. `name` is
 the account name as well: display names are the directory's, and a
 principal looks the same however it was found. `description` and
@@ -2047,10 +2047,25 @@ By default the account id is the canonical account name: stable, unique
 within the server and the thing every log line names. Where account
 names are mail addresses this deviates from RFC 8620 1.2, which allows
 only `A-Z`, `a-z`, `0-9`, `-` and `_` in an id; a client that checks ids
-may refuse such an account. `jmap.account_id_attribute` names an
-attribute of the authentication result whose value becomes the account id
-instead (Nauthilus: an LDAP attribute such as `uid` that the search for
-the protocol `jmap` returns). It is off by default.
+may refuse such an account. ShardPost can take the id from an attribute of
+the authentication result instead. Two settings decide which:
+
+| `jmap.account_id` | `jmap.account_id_attribute` | The account id is |
+|---|---|---|
+| empty or `account` | empty | the account name (the default) |
+| `unique_user_id` | empty | the attribute the backend names as the unique user id |
+| `unique_user_id` | set | the same; the configured attribute while the backend names none |
+| empty | set | the configured attribute, whatever the backend names |
+
+`unique_user_id` is the setting to choose: which attribute identifies a
+user is for the authentication backend to say. Nauthilus does it with
+`unique_user_id_field` in the search for the protocol `jmap`, which also
+has to return that attribute (such as `uid`). An attribute that is named
+but missing in the result is an error; the configured one does not replace
+it. With both settings, name the same attribute in both places: otherwise
+the ids change when the backend starts or stops naming one.
+
+An update of ShardPost changes no ids: `unique_user_id` has to be chosen.
 
 The attribute has to hold exactly one value per account that is a valid
 id, unique (also without regard to case), never changes and is never given to
@@ -2082,7 +2097,10 @@ another account later. Clients keep what they store under this id.
 - `shardpost push` needs the same setting, and access to the
   authentication backend, for the ids in its `StateChange` objects.
 
-**Switching it on or off gives every account a new id.** A client that
+**Another attribute gives every account a new id**, and so does changing
+between the account name and an attribute. Moving from
+`account_id_attribute` to `unique_user_id` with the same attribute changes
+none, and front-ends may then differ for a while. A client that
 does not recognise the account under its new id starts again with an empty
 one and loses what it stored for the old id, so check the clients first.
 Switch all front-ends and push workers at once: two front-ends with
@@ -2124,7 +2142,8 @@ jmap:
   public_base_url: https://mail.example.org   # the Director's public URL
   shard_attribute: mailShard
   shard: shardpost
-  account_id_attribute: ''       # empty = the account name; see Account ids
+  account_id: ''                 # empty = the account name, or unique_user_id; see Account ids
+  account_id_attribute: ''       # the attribute for a backend that names none
   max_size_upload: 52428800
   upload_ttl_seconds: 86400      # how long an upload is kept; 3600..2592000
   max_size_request: 10485760

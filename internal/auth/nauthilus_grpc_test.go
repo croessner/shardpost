@@ -44,7 +44,7 @@ func (f *fakeAuthority) checkCaller(ctx context.Context) error {
 }
 
 func okResp(account string) *authv1.AuthResponse {
-	return &authv1.AuthResponse{Ok: true, Decision: authv1.AuthDecision_AUTH_DECISION_OK, AccountField: "account",
+	return &authv1.AuthResponse{Ok: true, Decision: authv1.AuthDecision_AUTH_DECISION_OK, AccountField: "account", UniqueUserIdField: "mailShard",
 		Attributes: map[string]*commonv1.AttributeValues{"account": {Values: []string{account}}, "mailShard": {Values: []string{"a"}}}}
 }
 
@@ -120,7 +120,7 @@ func testGRPCAuthenticate(t *testing.T, n *Nauthilus, fa *fakeAuthority) {
 	client := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 9), Port: 5555}
 
 	res, err := n.Authenticate(ctx, Request{Username: "alice", Password: "secret", Mechanism: "PLAIN", Protocol: "imap", Client: client, TLS: true, Attempt: 1})
-	if err != nil || res.Account != "alice@example.org" {
+	if err != nil || res.Account != "alice@example.org" || res.UniqueUserIDField != "mailShard" {
 		t.Fatalf("%v %v", res, err)
 	}
 

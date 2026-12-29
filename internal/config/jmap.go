@@ -74,12 +74,18 @@ type JMAP struct { //nolint:dupl // a configuration section is a list of tagged 
 	// authenticated account.
 	ShardAttribute string `mapstructure:"shard_attribute" env:"JMAP_SHARD_ATTRIBUTE"`
 	Shard          string `mapstructure:"shard" env:"JMAP_SHARD"`
+	// AccountID is what clients see as the account id: account (or empty)
+	// is the canonical account name, unique_user_id the value of the
+	// attribute that the authentication backend names as the unique user
+	// id (Nauthilus unique_user_id_field). Any change gives every account
+	// a new id, unless the values are the same: see "Account ids" in
+	// docs/jmap.md first.
+	AccountID string `mapstructure:"account_id" env:"JMAP_ACCOUNT_ID" validate:"omitempty,oneof=account unique_user_id"`
 	// AccountIDAttribute names the attribute of the authentication result
-	// whose value is the account id JMAP clients see, for account names
-	// that are no valid Id (RFC 8620 1.2), such as mail addresses. Empty,
-	// the default, takes the account name. The value has to be unique,
-	// never change and never be given to another account; switching it on
-	// or off gives every account a new id.
+	// that holds the account id for a backend that does not name it
+	// itself. With account_id unique_user_id it counts only then, with an
+	// empty account_id it always does. Exactly one valid, unique and
+	// lasting value per account.
 	AccountIDAttribute string `mapstructure:"account_id_attribute" env:"JMAP_ACCOUNT_ID_ATTRIBUTE"`
 	// MaxSharedAccounts bounds how many accounts of other users (owners
 	// who share a mailbox with the user) the session resource lists; 0
@@ -472,3 +478,9 @@ type JMAPSearch struct {
 	AttachmentBackfills       int64 `mapstructure:"attachment_backfills" env:"JMAP_SEARCH_ATTACHMENT_BACKFILLS" validate:"gte=0"`
 	AttachmentBackfillSeconds int64 `mapstructure:"attachment_backfill_seconds" env:"JMAP_SEARCH_ATTACHMENT_BACKFILL_SECONDS" validate:"gte=0"`
 }
+
+// The values of jmap.account_id.
+const (
+	AccountIDAccount = "account"
+	AccountIDUnique  = "unique_user_id"
+)

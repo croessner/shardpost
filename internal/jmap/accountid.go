@@ -15,10 +15,10 @@ import (
 	"shardpost/internal/model"
 )
 
-// The account ids JMAP clients see. Without jmap.account_id_attribute
-// the id is the canonical account name. That is no valid Id where the
-// name is a mail address: RFC 8620 1.2 allows A-Z a-z 0-9 - and _ only.
-// With the attribute, the id is its value as the authentication backend
+// The account ids JMAP clients see. By default the id is the canonical
+// account name. That is no valid Id where the name is a mail address:
+// RFC 8620 1.2 allows A-Z a-z 0-9 - and _ only. With an AccountIDSource,
+// the id is the value of an attribute as the authentication backend
 // returns it, for the personal account from the login itself and for the
 // owner of a shared account from an identity lookup. Inside the server an
 // account is still its name: the store, the ACLs, the cursors and the
@@ -60,12 +60,32 @@ var (
 	errIDUnread = errors.New("JMAP account id not readable now")
 )
 
+// AccountIDSource is where account ids come from; the zero value is the
+// account name.
+type AccountIDSource struct {
+	// Unique takes the attribute that the authentication backend names as
+	// the unique user id with each result (auth.Result.UniqueUserIDField).
+	Unique bool
+	// Attribute is the attribute to take when Unique is off or the backend
+	// names none.
+	Attribute string
+}
+
+// attribute is the attribute that holds the id in a result, "" for none.
+func (o AccountIDSource) attribute(res *auth.Result) string {
+	if o.Unique && res.UniqueUserIDField != "" {
+		return res.UniqueUserIDField
+	}
+
+	return o.Attribute
+}
+
 // accountIDs knows the ids of accounts. The nil value uses the names.
 type accountIDs struct {
-	attribute string
-	auth      auth.Authenticator
-	log       *slog.Logger
-	now       func() time.Time
+	source AccountIDSource
+	auth   auth.Authenticator
+	log    *slog.Logger
+	now    func() time.Time
 
 	mu     sync.Mutex
 	byName map[string]accountIDEntry
@@ -80,13 +100,13 @@ type accountIDEntry struct {
 	until time.Time
 }
 
-// newAccountIDs reads the ids from an attribute; nil without one.
-func newAccountIDs(attribute string, a auth.Authenticator, log *slog.Logger) *accountIDs {
-	if attribute == "" {
+// newAccountIDs reads the ids from a source; nil without one.
+func newAccountIDs(source AccountIDSource, a auth.Authenticator, log *slog.Logger) *accountIDs {
+	if source == (AccountIDSource{}) {
 		return nil
 	}
 
-	return &accountIDs{attribute: attribute, auth: a, log: log, now: time.Now,
+	return &accountIDs{source: source, auth: a, log: log, now: time.Now,
 		byName: map[string]accountIDEntry{}, byID: map[string]string{}}
 }
 
@@ -104,28 +124,37 @@ func (d *accountIDs) fromResult(ctx context.Context, res *auth.Result) (string, 
 
 	// Two accounts with one id would show one user the other's data in a
 	// client. The other one may have been renamed since, so it is asked
-	// for again before this one is refused.
-	if other, ok := d.holder(id); ok && other != res.Account {
+	// for again before this one is refused. A third may take the id
+	// meanwhile; that does not go on for ever.
+	for range 3 {
+		other := d.claim(res.Account, id)
+		if other == "" {
+			return id, nil
+		}
+
 		if err := d.stillHolds(ctx, other, id); err != nil {
 			return "", fmt.Errorf("account %q: %w", res.Account, err)
 		}
 	}
 
-	d.remember(res.Account, id)
-
-	return id, nil
+	return "", fmt.Errorf("%w: account %q shares its one with others", errNoAccountID, res.Account)
 }
 
 // read takes the id out of a result: exactly one valid value.
 func (d *accountIDs) read(res *auth.Result) (string, error) {
-	values := attributeValues(res, d.attribute)
+	attribute := d.source.attribute(res)
+	if attribute == "" {
+		return "", fmt.Errorf("%w: the authentication backend names no unique user id for account %q", errNoAccountID, res.Account)
+	}
+
+	values := attributeValues(res, attribute)
 
 	if len(values) != 1 {
-		return "", fmt.Errorf("%w: account %q has %d values of %s", errNoAccountID, res.Account, len(values), d.attribute)
+		return "", fmt.Errorf("%w: account %q has %d values of %s", errNoAccountID, res.Account, len(values), attribute)
 	}
 
 	if !validID(values[0]) || values[0] == publicAccountID {
-		return "", fmt.Errorf("%w: %s of account %q is no JMAP Id", errNoAccountID, d.attribute, res.Account)
+		return "", fmt.Errorf("%w: %s of account %q is no JMAP Id", errNoAccountID, attribute, res.Account)
 	}
 
 	return values[0], nil
@@ -279,18 +308,24 @@ func (d *accountIDs) holder(id string) (string, bool) {
 	return name, ok
 }
 
-// remember records the id of an account. An id that is not the one seen
-// before is logged: clients take the account for a new one.
-func (d *accountIDs) remember(name, id string) {
+// claim records the id of an account, unless another account has it: that
+// one is returned. An id that is not the one seen before is logged: clients
+// take the account for a new one.
+func (d *accountIDs) claim(name, id string) (other string) {
 	d.mu.Lock()
-	was, ok := d.byName[name]
-	d.mu.Unlock()
+	defer d.mu.Unlock()
 
-	if ok && was.err == nil && was.id != id {
-		d.log.Warn("jmap: the account id changed", "account", name, "attribute", d.attribute)
+	if other, ok := d.byID[id]; ok && other != name {
+		return other
 	}
 
-	d.store(name, accountIDEntry{id: id, until: d.now().Add(accountIDTTL)})
+	if was, ok := d.byName[name]; ok && was.err == nil && was.id != id {
+		d.log.Warn("jmap: the account id changed", "account", name)
+	}
+
+	d.put(name, accountIDEntry{id: id, until: d.now().Add(accountIDTTL)})
+
+	return ""
 }
 
 // forget drops what is known of an account.

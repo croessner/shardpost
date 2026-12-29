@@ -503,6 +503,7 @@ var defaults = []struct {
 	{"jmap.addr", ""},
 	{"jmap.shard_attribute", ""},
 	{"jmap.shard", ""},
+	{"jmap.account_id", ""},
 	{"jmap.account_id_attribute", ""},
 	{"jmap.public_base_url", ""},
 	{"jmap.insecure_auth", false},
