@@ -161,3 +161,40 @@ func TestMailboxSetKeepsTheStateWhenARolePasses(t *testing.T) {
 		t.Errorf("the client is not told of the new holder: %v", res)
 	}
 }
+
+// TestMailboxSetKeepsTheStateForItsOwnMailboxes: the new holder is a
+// mailbox the same call updated. The response names it and not its role.
+func TestMailboxSetKeepsTheStateForItsOwnMailboxes(t *testing.T) {
+	s, _ := roleFixture(t)
+	state, _, ids := roleState(t, s, "junk")
+
+	res := mailCall(t, s, "Mailbox/set", `{"accountId":"test","update":{"`+ids["Spam"]+
+		`":{"isSubscribed":true}},"destroy":["`+ids["Junk"]+`"]}`)
+	if got := idsIn(res, "destroyed"); len(got) != 1 {
+		t.Fatalf("the mailbox was not destroyed: %v", res)
+	}
+
+	if res["newState"] != state {
+		t.Error("the state moved past a role the response does not tell of")
+	}
+}
+
+// TestMailboxChangesKeepsToMaxChanges: one entry of the log that changes
+// more mailboxes than the client takes is not cut and not exceeded.
+func TestMailboxChangesKeepsToMaxChanges(t *testing.T) {
+	s, u := roleFixture(t)
+	state, _, _ := roleState(t, s, "junk")
+
+	if err := u.RenameMailbox("Unwanted", "Bulk"); err != nil {
+		t.Fatal(err)
+	}
+
+	args := `{"accountId":"test","sinceState":"` + state + `","maxChanges":`
+	if got := mailError(t, s, "Mailbox/changes", args+`2}`); got != errCannotCalculateChanges {
+		t.Errorf("maxChanges 2 gave %s, want %s", got, errCannotCalculateChanges)
+	}
+
+	if got := idsIn(mailCall(t, s, "Mailbox/changes", args+`3}`), "updated"); len(got) != 3 {
+		t.Errorf("maxChanges 3 gave %v, want the three marked mailboxes", got)
+	}
+}

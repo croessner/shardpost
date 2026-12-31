@@ -168,8 +168,7 @@ func (t *tree) children(path string) bool {
 
 // role is the JMAP role of a mailbox, or "" for none. RFC 6154 lets
 // several mailboxes carry one special-use attribute, RFC 8621 2 allows a
-// role once per account. The first of them by name has it, the mailbox
-// Sieve's :specialuse finds as well.
+// role once per account. The first of them by name has it.
 func (t *tree) role(mb *model.Mailbox) string {
 	if role := markedRole(mb); role != "" && t.roles[role] == mb.ID {
 		return role
@@ -503,7 +502,19 @@ func mailboxChanges(_ context.Context, sess *session, args json.RawMessage) (any
 		return nil, merr
 	}
 
-	return collectMailboxChanges(sess, req.SinceState, next, entries, more, t)
+	out, merr := collectMailboxChanges(sess, req.SinceState, next, entries, more, t)
+	if merr != nil {
+		return nil, merr
+	}
+
+	// One log entry can change more mailboxes than itself. RFC 8620 5.2
+	// forbids more ids than the client asked for.
+	if n := len(out.Created) + len(out.Updated) + len(out.Destroyed); req.MaxChanges != nil && uint64(n) > *req.MaxChanges {
+		return nil, &methodError{Type: errCannotCalculateChanges,
+			Description: "the changes do not fit into maxChanges; read the mailboxes again"}
+	}
+
+	return out, nil
 }
 
 // changeLimit is the page size of a /changes. RFC 8620 5.2 asks for
@@ -543,7 +554,7 @@ type changeSet struct {
 // and a client that is not told stays wrong until it resynchronises.
 func collectMailboxChanges(sess *session, sinceState string, next uint64,
 	entries []model.AccountChange, full bool, t *tree,
-) (any, *methodError) {
+) (*changesResponse, *methodError) {
 	a := sess.current()
 	out := &changesResponse{
 		AccountID: a.id, OldState: sinceState, NewState: sinceState,

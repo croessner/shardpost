@@ -123,9 +123,17 @@ test-static-cluster:
 # own namespaces in a system pool (ceph.system_pool), on pools of their
 # own: the store first (its tests initialize the system pool), then the
 # server.
+#
+# The race detector needs a real amd64 kernel. Under emulation on an arm64
+# host it can end every test binary at the start with exit code 0, so that
+# go test reports ok and has tested nothing. The probe catches that; there,
+# run it with RACE= and the race detector with make test on the host.
+RACE ?= -race
+RACE_PROBE = go test $(RACE) -v -count=1 ./internal/mutf7 | grep -q "^--- PASS" || { echo "no test ran: no race detector here, use RACE="; exit 1; }
+
 test-docker: lint-image
 	docker run --rm --platform linux/amd64 --user $$(id -u):$$(id -g) \
 		-v $(CURDIR):/src -v shardpost-lint-cache:/cache -w /src --entrypoint sh \
-		$(LINT_IMAGE) hack/ceph-test-cluster.sh sh -c 'go test -race -tags tentacle ./... && \
+		$(LINT_IMAGE) hack/ceph-test-cluster.sh sh -c '$(RACE_PROBE); go test $(RACE) -tags tentacle ./... && \
 		export SHARDPOST_TEST_CEPH_INDEX_POOL=$$SHARDPOST_TEST_CEPH_SYS_INDEX_POOL SHARDPOST_TEST_CEPH_SYSTEM_POOL=$$SHARDPOST_TEST_CEPH_SYS_POOL && \
-		go test -race -tags tentacle -count=1 ./internal/cephstore/ && go test -race -tags tentacle -count=1 ./cmd/shardpost/'
+		go test $(RACE) -tags tentacle -count=1 ./internal/cephstore/ && go test $(RACE) -tags tentacle -count=1 ./cmd/shardpost/'

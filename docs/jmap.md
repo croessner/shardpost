@@ -81,9 +81,9 @@ neither is a new mailbox below one.
 **One mailbox per role.** RFC 6154 lets several mailboxes carry the same
 special-use attribute, RFC 8621 2 allows a role once per account. The
 first of them by full name has the role; the others are shown with `role`
-null, and IMAP goes on showing the attribute on all of them. Sieve's
-`:specialuse` picks the first one by name as well. When the first one is
-deleted or renamed, the role passes to the next.
+null, and IMAP goes on showing the attribute on all of them. A mailbox
+with several attributes stands for the first of them that is a role. When
+the holder is deleted or renamed, the role may pass to another mailbox.
 
 **Counts.** `totalEmails`, `unreadEmails`, `totalThreads` and
 `unreadThreads` cost a scan of the mailbox index — the same scan an IMAP
@@ -107,8 +107,13 @@ token is the account counter. Four things land in `updated`:
   renames everything under it without any of them being written. Those
   children are reported too, and `updatedProperties` is then null,
 - a mailbox whose role may have come from or gone to another one, for the
-  same reason. When a `Mailbox/set` passes a role on, its `newState` stays
-  the old one, so that the next `/changes` tells the client.
+  same reason. When a `Mailbox/set` changes the role of a mailbox that
+  way, its `newState` stays the old one, so that the next `/changes`
+  tells the client.
+
+One written mailbox can so put several into the lists. When they are more
+than the `maxChanges` of the client, the call answers
+`cannotCalculateChanges`.
 
 An entry that records a change without naming its mailbox — which
 happens only after a process died mid-write, or during an account

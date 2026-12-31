@@ -89,8 +89,8 @@ func mailboxSet(ctx context.Context, sess *session, args json.RawMessage) (any, 
 // reads would be swallowed by it, and a client that took it as its
 // sinceState would never hear of that write. The log is therefore read
 // back, and the new state is taken only when everything in it is this
-// call's own work, and when none of it passed a role on to a mailbox the
-// response does not name.
+// call's own work, and when none of it changed the role of a mailbox,
+// which the response does not tell.
 func stateAfter(sess *session, before string, was *tree, out *setResponse) string {
 	if len(out.Created) == 0 && len(out.Updated) == 0 && len(out.Destroyed) == 0 {
 		return before
@@ -117,7 +117,7 @@ func stateAfter(sess *session, before string, was *tree, out *setResponse) strin
 	}
 
 	now, err := a.tree()
-	if err != nil || rolesPassed(was, now, mine) {
+	if err != nil || rolesPassed(was, now) {
 		return before
 	}
 
@@ -149,12 +149,13 @@ func ownSeq(sess *session, since uint64, mine map[string]bool) (uint64, bool) {
 	return last, last != since
 }
 
-// rolesPassed reports whether a mailbox outside mine has gained or lost
-// its role between two readings of the tree.
-func rolesPassed(was, now *tree, mine map[string]bool) bool {
+// rolesPassed reports whether a mailbox has gained or lost its role
+// between two readings of the tree. The response to an update does not
+// carry the role, so a mailbox of the call itself counts as well.
+func rolesPassed(was, now *tree) bool {
 	for i := range now.all {
 		mb := &now.all[i]
-		if old, ok := was.byID[mb.ID]; ok && !mine[mb.ID] && was.role(&old) != now.role(mb) {
+		if old, ok := was.byID[mb.ID]; ok && was.role(&old) != now.role(mb) {
 			return true
 		}
 	}
