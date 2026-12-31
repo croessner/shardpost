@@ -25,7 +25,7 @@ const delim = '/'
 
 type listOptions struct {
 	selectSubscribed, selectRecursive, selectSpecialUse bool
-	returnSubscribed, returnChildren, returnSpecialUse  bool
+	returnSubscribed, returnChildren                    bool
 	returnMyRights                                      bool
 	returnStatus                                        []string
 	// exact lists the one name patterns[0] only, wildcards and all (the
@@ -165,7 +165,7 @@ func (c *conn) listLines(lsub bool, opts listOptions, ref string, patterns []str
 // name the client gave was normalized. If the listing fails, a line
 // without attributes stands in: the response is required.
 func (c *conn) selectList(t *target, given string) {
-	opts := listOptions{exact: true, returnSubscribed: true, returnSpecialUse: true}
+	opts := listOptions{exact: true, returnSubscribed: true}
 	if t.normalized {
 		opts.extended = c.oldNameData(given)
 	}
@@ -322,8 +322,7 @@ func (c *conn) applyListReturn(tag string, list []token, opts *listOptions) (boo
 			opts.returnSubscribed = true
 		case "CHILDREN":
 			opts.returnChildren = true
-		case kwSpecialUse:
-			opts.returnSpecialUse = true
+		case kwSpecialUse: // always returned, see boxAttrs
 		case kwMyRights:
 			opts.returnMyRights = true
 		case kwStatus:
@@ -614,6 +613,9 @@ func (lt *listTree) attrs(mb *model.Mailbox, name string, viaChild, lsub bool, o
 }
 
 // boxAttrs returns the name attributes of an existing listed own mailbox.
+// The special-use attributes are always among them, asked for or not
+// (RFC 6154 2 allows it for LIST; LSUB does the same): many clients send a
+// plain LIST and never use the SPECIAL-USE return option.
 func (lt *listTree) boxAttrs(mb *model.Mailbox, name string, lsub bool, opts listOptions) []string {
 	var attrs []string
 
@@ -633,11 +635,7 @@ func (lt *listTree) boxAttrs(mb *model.Mailbox, name string, lsub bool, opts lis
 		}
 	}
 
-	if opts.returnSpecialUse || opts.selectSpecialUse {
-		attrs = append(attrs, mb.SpecialUse...)
-	}
-
-	return attrs
+	return append(attrs, mb.SpecialUse...)
 }
 
 // listOwnExtras writes the STATUS and MYRIGHTS responses requested with

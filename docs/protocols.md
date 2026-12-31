@@ -102,7 +102,7 @@ the tagged OK of LOGIN/AUTHENTICATE.
 | `LIST-STATUS` | RFC 5819 | ✅ | |
 | `LIST-MYRIGHTS` | RFC 8440 | ✅ | |
 | `STATUS=SIZE` | RFC 8438 | ✅ | |
-| `SPECIAL-USE` | RFC 6154, RFC 8457 | ✅ | `\All \Archive \Drafts \Flagged \Important \Junk \Sent \Trash` (`\Important` from RFC 8457). Attributes appear only with `RETURN (SPECIAL-USE)` or the `SPECIAL-USE` selection option, never on shared or public folders. |
+| `SPECIAL-USE` | RFC 6154, RFC 8457 | ✅ | `\All \Archive \Drafts \Flagged \Important \Junk \Sent \Trash` (`\Important` from RFC 8457). Attributes appear in every `LIST` and `LSUB` response of a mailbox that has them, also without `RETURN (SPECIAL-USE)` (since 0.59.2; before, only when asked for), never on shared or public folders. A parent listed only for its subscribed children has none. |
 | `CREATE-SPECIAL-USE` | RFC 6154 | ◐ | `CREATE name (USE (…))`. Unknown attributes are stored as given; there is no `USEATTR` error. |
 | `CHILDREN` | RFC 3348 | ✅ | `\HasChildren` / `\HasNoChildren` on every LIST entry. |
 | `BINARY` | RFC 3516 | ✅ | `BINARY[]`, `BINARY.PEEK[]`, `BINARY.SIZE[]`, `~{n}` literals. A part in an unknown transfer encoding fails `BINARY` and `BINARY.SIZE` with `NO [UNKNOWN-CTE]`; a non-PEEK `BINARY` FETCH is checked before any `\Seen` is set (a single message is read once, several are read twice). |
@@ -271,7 +271,7 @@ Not supported: `FUZZY` (RFC 6203), `CONTEXT=SEARCH`/`CONTEXT=SORT` (RFC 5267),
 | Hierarchy delimiter | ✅ | `/` |
 | `INBOX` | ✅ | Case-insensitive, also as `INBOX/…` prefix; cannot be deleted. `RENAME INBOX` moves its messages into the new mailbox (RFC 9051). |
 | Mailbox names | ✅ | Stored in UTF-8. Sessions that enabled `UTF8=ACCEPT` or `IMAP4rev2` use UTF-8 both ways; all others use modified UTF-7 (RFC 3501 §5.1.3) both ways, in its canonical form only (anything else is `NO [CANNOT]`, except in a `LIST`/`LSUB` reference or pattern, which is then taken as it stands and lists nothing); raw UTF-8 from such a session is understood, octets that are not UTF-8 are `BAD`. CATENATE URLs carry UTF-8 names. New names are put into Normalization Form C: `CREATE` and `RENAME` answer with `LIST … ("OLDNAME" …)`, to IMAP4rev1 sessions as LIST-EXTENDED data as well. `LIST`/`LSUB` references and patterns and NOTIFY mailbox names in another normalization form also match. `CREATE` and `RENAME` refuse a name that breaks the [mailbox name rules](#mailbox-names) with `NO [CANNOT]` and the reason. |
-| `LIST` attributes | ◐ | `\HasChildren`, `\HasNoChildren`, `\Noselect`, `\NonExistent`, `\Subscribed`, `CHILDINFO`, and the special-use attributes when asked for. Not `\Marked`, `\Unmarked`, `\NoInferiors`, `\Remote`. |
+| `LIST` attributes | ◐ | `\HasChildren`, `\HasNoChildren`, `\Noselect`, `\NonExistent`, `\Subscribed`, `CHILDINFO`, and the special-use attributes. Not `\Marked`, `\Unmarked`, `\NoInferiors`, `\Remote`. |
 | `LSUB` | ✅ | Still served. |
 | `STATUS` items | ✅ | `MESSAGES RECENT UIDNEXT UIDVALIDITY UNSEEN DELETED DELETED-STORAGE SIZE HIGHESTMODSEQ MAILBOXID APPENDLIMIT`; no `RECENT` after `ENABLE IMAP4rev2`. |
 | `SELECT` responses | ✅ | `EXISTS`, `RECENT`, `[UNSEEN]`, `[UIDVALIDITY]`, `[UIDNEXT]`, `FLAGS`, `[PERMANENTFLAGS]`, `[HIGHESTMODSEQ]`, `[MAILBOXID]`, `[READ-WRITE]`/`[READ-ONLY]`. After `ENABLE IMAP4rev2` a `LIST` response replaces `RECENT` and `[UNSEEN]`. |

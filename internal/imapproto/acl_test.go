@@ -519,7 +519,7 @@ func TestAutocreateIsConfigurable(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(lines, "Drafts") || strings.Contains(lines, "Junk") {
+	if strings.Contains(lines, `"/" Drafts`) || strings.Contains(lines, `"/" Junk`) {
 		t.Errorf("mailboxes that are not configured were created:\n%s", lines)
 	}
 

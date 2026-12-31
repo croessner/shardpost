@@ -201,6 +201,38 @@ func TestLoginAndList(t *testing.T) {
 	mustHave(t, lines, `* ID (`)
 }
 
+// TestListSpecialUseUnasked: every LIST and LSUB response of a mailbox
+// carries its special-use attributes, asked for or not; the selection
+// option still filters.
+func TestListSpecialUseUnasked(t *testing.T) {
+	c, _ := newTestServer(t)
+	c.ok("LOGIN test test")
+	c.ok("CREATE Plain")
+
+	for _, cmd := range []string{
+		`LIST "" "*"`,
+		`LIST "" "%"`,
+		`LIST "" Trash`,
+		`LIST "" (Trash Plain)`,
+		`LIST "" "*" RETURN (CHILDREN)`,
+		`LIST "" "*" RETURN (SPECIAL-USE)`,
+	} {
+		lines := c.ok("%s", cmd)
+		mustHave(t, lines, `* LIST (\HasNoChildren \Trash) "/" Trash`)
+
+		if l := find(lines, "Plain"); l != "" && l != `* LIST (\HasNoChildren) "/" Plain` {
+			t.Errorf("%s: %s", cmd, l)
+		}
+	}
+
+	mustHave(t, c.ok(`LIST (SUBSCRIBED) "" "*"`), `* LIST (\Subscribed \HasNoChildren \Trash) "/" Trash`)
+	mustHave(t, c.ok(`LSUB "" "*"`), `* LSUB (\Subscribed \HasNoChildren \Trash) "/" Trash`)
+
+	if lines := c.ok(`LIST (SPECIAL-USE) "" "*"`); has(lines, "Plain") || has(lines, "INBOX") || !has(lines, `\Trash`) {
+		t.Errorf("selection: %v", lines)
+	}
+}
+
 func TestFetchSearchStore(t *testing.T) {
 	c, _ := newTestServer(t)
 	c.ok("LOGIN test test")
