@@ -5,9 +5,11 @@
 # The source is mounted at run time (make lint); nothing is copied in.
 FROM quay.io/ceph/ceph:v20.2.4-20260818
 ARG GOLANGCI_LINT_VERSION
+# As in Dockerfile.
+ARG LIBRADOS_VERSION=20.2.5-2.el9s
 RUN test -n "$GOLANGCI_LINT_VERSION" \
  && dnf -y install centos-release-ceph-tentacle \
- && dnf -y install librados-devel gcc \
+ && dnf -y install --allowerasing "librados-devel-${LIBRADOS_VERSION}" gcc \
  && dnf clean all && rm -rf /var/cache/dnf \
  && curl -fsSL -o /tmp/lint.tgz "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64.tar.gz" \
  && tar -xzf /tmp/lint.tgz -C /tmp \
