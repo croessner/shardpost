@@ -64,7 +64,7 @@ func mailboxSet(ctx context.Context, sess *session, args json.RawMessage) (any, 
 		return nil, &methodError{Type: errRequestTooLarge, Description: descTooManyObjects}
 	}
 
-	state, _, merr := mailboxState(sess)
+	state, t, merr := mailboxState(sess)
 	if merr != nil {
 		return nil, merr
 	}
@@ -79,7 +79,7 @@ func mailboxSet(ctx context.Context, sess *session, args json.RawMessage) (any, 
 	mailboxUpdates(ctx, sess, &req, out)
 	mailboxDestroys(sess, &req, out)
 
-	out.NewState = stateAfter(sess, state, out)
+	out.NewState = stateAfter(sess, state, t, out)
 
 	return out, nil
 }
@@ -89,8 +89,9 @@ func mailboxSet(ctx context.Context, sess *session, args json.RawMessage) (any, 
 // reads would be swallowed by it, and a client that took it as its
 // sinceState would never hear of that write. The log is therefore read
 // back, and the new state is taken only when everything in it is this
-// call's own work.
-func stateAfter(sess *session, before string, out *setResponse) string {
+// call's own work, and when none of it passed a role on to a mailbox the
+// response does not name.
+func stateAfter(sess *session, before string, was *tree, out *setResponse) string {
 	if len(out.Created) == 0 && len(out.Updated) == 0 && len(out.Destroyed) == 0 {
 		return before
 	}
@@ -100,27 +101,11 @@ func stateAfter(sess *session, before string, out *setResponse) string {
 		return before
 	}
 
-	entries, ok, err := sess.user.AccountChanges(since, maxMailboxChanges)
-	if err != nil || !ok {
-		return before
-	}
-
 	mine := touchedIDs(out)
-	last := since
 	a := sess.current()
 
-	for i := range entries {
-		switch {
-		case mine[entries[i].Mailbox]:
-			last = entries[i].Seq
-		case hidden(a, &entries[i]):
-			// Not in a shared account's state (sharedstate.go).
-		default:
-			return before
-		}
-	}
-
-	if last == since {
+	last, ok := ownSeq(sess, since, mine)
+	if !ok {
 		return before
 	}
 
@@ -131,7 +116,50 @@ func stateAfter(sess *session, before string, out *setResponse) string {
 		return before
 	}
 
+	now, err := a.tree()
+	if err != nil || rolesPassed(was, now, mine) {
+		return before
+	}
+
 	return a.state(stateMailboxes, last)
+}
+
+// ownSeq is the sequence of the last log entry of this call. It is false
+// when there is none, or when the log also holds the work of others.
+func ownSeq(sess *session, since uint64, mine map[string]bool) (uint64, bool) {
+	entries, ok, err := sess.user.AccountChanges(since, maxMailboxChanges)
+	if err != nil || !ok {
+		return 0, false
+	}
+
+	last := since
+	a := sess.current()
+
+	for i := range entries {
+		switch {
+		case mine[entries[i].Mailbox]:
+			last = entries[i].Seq
+		case hidden(a, &entries[i]):
+			// Not in a shared account's state (sharedstate.go).
+		default:
+			return 0, false
+		}
+	}
+
+	return last, last != since
+}
+
+// rolesPassed reports whether a mailbox outside mine has gained or lost
+// its role between two readings of the tree.
+func rolesPassed(was, now *tree, mine map[string]bool) bool {
+	for i := range now.all {
+		mb := &now.all[i]
+		if old, ok := was.byID[mb.ID]; ok && !mine[mb.ID] && was.role(&old) != now.role(mb) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // touchedIDs are the mailboxes this /set changed.
@@ -399,7 +427,7 @@ func useOf(t *tree, role *string) ([]string, *setError) {
 	}
 
 	for i := range t.all {
-		if roleOf(&t.all[i]) == *role {
+		if markedRole(&t.all[i]) == *role {
 			return nil, invalidProperty(propRole, "another mailbox already has the role "+*role)
 		}
 	}
@@ -462,7 +490,7 @@ func finishCreate(sess *session, path string, spec *mailboxCreate) (map[string]a
 	}
 
 	if spec.Role == nil {
-		created[propRole] = nilIfEmpty(roleOf(mb))
+		created[propRole] = nilIfEmpty(markedRole(mb))
 	}
 
 	return created, nil

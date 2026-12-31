@@ -30,6 +30,9 @@ var roleOfUse = map[string]string{
 // inboxName is the one mailbox name IMAP reserves.
 const inboxName = "INBOX"
 
+// roleInbox is the role of INBOX.
+const roleInbox = "inbox"
+
 // The Mailbox properties, named once so that the object, the filter and
 // the /set all spell them the same way.
 const (
@@ -85,6 +88,7 @@ type tree struct {
 	byID   map[string]model.Mailbox
 	byName map[string]model.Mailbox
 	all    []model.Mailbox
+	roles  map[string]string // role -> id of the one mailbox that has it
 }
 
 // readTree reads every mailbox of a namespace. Only the personal account
@@ -102,10 +106,17 @@ func readTree(u model.User) (*tree, error) {
 
 // buildTree indexes a mailbox list.
 func buildTree(all []model.Mailbox) *tree {
-	t := &tree{byID: map[string]model.Mailbox{}, byName: map[string]model.Mailbox{}, all: all}
-	for _, mb := range all {
-		t.byID[mb.ID] = mb
-		t.byName[mb.Name] = mb
+	t := &tree{byID: map[string]model.Mailbox{}, byName: map[string]model.Mailbox{}, all: all, roles: map[string]string{}}
+	for i := range all {
+		mb := &all[i]
+		t.byID[mb.ID] = *mb
+		t.byName[mb.Name] = *mb
+
+		if role := markedRole(mb); role != "" {
+			if id, taken := t.roles[role]; !taken || mb.Name < t.byID[id].Name {
+				t.roles[role] = mb.ID
+			}
+		}
 	}
 
 	return t
@@ -155,10 +166,24 @@ func (t *tree) children(path string) bool {
 	return false
 }
 
-// roleOf is the JMAP role of a mailbox, or "" for none.
-func roleOf(mb *model.Mailbox) string {
+// role is the JMAP role of a mailbox, or "" for none. RFC 6154 lets
+// several mailboxes carry one special-use attribute, RFC 8621 2 allows a
+// role once per account. The first of them by name has it, the mailbox
+// Sieve's :specialuse finds as well.
+func (t *tree) role(mb *model.Mailbox) string {
+	if role := markedRole(mb); role != "" && t.roles[role] == mb.ID {
+		return role
+	}
+
+	return ""
+}
+
+// markedRole is the role the name or the special-use attribute of a
+// mailbox asks for, or "" for none. Another mailbox may ask for the same
+// one: what a client sees is tree.role.
+func markedRole(mb *model.Mailbox) string {
 	if mb.Name == inboxName {
-		return "inbox"
+		return roleInbox
 	}
 
 	for _, use := range mb.SpecialUse {
@@ -272,7 +297,7 @@ func mailboxObject(sess *session, t *tree, mb *model.Mailbox, props *[]string, s
 	}
 
 	if selected(props, propRole) {
-		out[propRole] = nilIfEmpty(roleOf(mb))
+		out[propRole] = nilIfEmpty(t.role(mb))
 	}
 
 	if !selected(props, propTotalEmails) && !selected(props, propUnreadEmails) &&
@@ -539,6 +564,8 @@ func collectMailboxChanges(sess *session, sinceState string, next uint64,
 		}
 	}
 
+	set.passRoles(t)
+
 	out.NewState = a.state(stateMailboxes, next)
 	props := set.updatedProperties()
 	out.UpdatedProperties = &props
@@ -594,6 +621,43 @@ func (s *changeSet) add(e *model.AccountChange, t *tree) *methodError {
 	return s.remapped(e, t)
 }
 
+// passRoles marks the mailboxes whose role may have come or gone with
+// the change of another one: a role several mailboxes are marked for
+// belongs to the first of them by name. Of a mailbox that is gone the log
+// does not say what it was marked for, so every mailbox that has a role
+// now may have it from there.
+func (s *changeSet) passRoles(t *tree) {
+	gone, changed := false, map[string]bool{}
+
+	for id, k := range s.kind {
+		mb, exists := t.byID[id]
+
+		switch {
+		case k == opGone || s.counts[id]:
+		case !exists:
+			gone = true
+		default:
+			changed[markedRole(&mb)] = true
+		}
+	}
+
+	for i := range t.all {
+		mb := &t.all[i]
+		if role := markedRole(mb); role != "" && role != roleInbox && (changed[role] || gone && t.role(mb) != "") {
+			s.touch(mb.ID)
+		}
+	}
+}
+
+// touch marks a mailbox as updated that has no log entry of its own.
+func (s *changeSet) touch(id string) {
+	if _, seen := s.kind[id]; !seen {
+		s.kind[id] = string(model.OpUpdated)
+	}
+
+	s.counts[id] = false
+}
+
 // remapped marks the mailboxes below a created or destroyed one. Their
 // JMAP name and parent are read off the tree around them, so a level
 // that appears or disappears renames every mailbox under it without any
@@ -613,11 +677,7 @@ func (s *changeSet) remapped(e *model.AccountChange, t *tree) *methodError {
 			continue
 		}
 
-		if _, seen := s.kind[mb.ID]; !seen {
-			s.kind[mb.ID] = string(model.OpUpdated)
-		}
-
-		s.counts[mb.ID] = false
+		s.touch(mb.ID)
 	}
 
 	return nil

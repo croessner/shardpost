@@ -293,14 +293,14 @@ func matchesCondition(t *tree, mb *model.Mailbox, f *mailboxFilter) bool {
 		return false
 	}
 
-	if want, present, _ := wanted(f.Role); present && roleOf(mb) != want {
+	if want, present, _ := wanted(f.Role); present && t.role(mb) != want {
 		return false
 	}
 
 	switch {
 	case f.Name != nil && !strings.Contains(strings.ToLower(name), strings.ToLower(*f.Name)):
 		return false
-	case f.HasAnyRole != nil && (roleOf(mb) != "") != *f.HasAnyRole:
+	case f.HasAnyRole != nil && (t.role(mb) != "") != *f.HasAnyRole:
 		return false
 	case f.IsSubscribed != nil && mb.Subscribed != *f.IsSubscribed:
 		return false

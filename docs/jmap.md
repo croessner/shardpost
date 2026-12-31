@@ -78,6 +78,13 @@ mailbox a move takes along. Sending back the current name of a mailbox
 that breaks those rules (one IMAP or an import made) is not refused, and
 neither is a new mailbox below one.
 
+**One mailbox per role.** RFC 6154 lets several mailboxes carry the same
+special-use attribute, RFC 8621 2 allows a role once per account. The
+first of them by full name has the role; the others are shown with `role`
+null, and IMAP goes on showing the attribute on all of them. Sieve's
+`:specialuse` picks the first one by name as well. When the first one is
+deleted or renamed, the role passes to the next.
+
 **Counts.** `totalEmails`, `unreadEmails`, `totalThreads` and
 `unreadThreads` cost a scan of the mailbox index — the same scan an IMAP
 `STATUS` costs, and Thunderbird does one of those per mailbox per poll.
@@ -88,7 +95,7 @@ bounds how many mailboxes one `Mailbox/get` may render, and
 `maxObjectsInSet` how many objects one `/set` may touch.
 
 **Changes.** `Mailbox/changes` reads the account change log; the state
-token is the account counter. Three things land in `updated`:
+token is the account counter. Four things land in `updated`:
 
 - a mailbox that was written (renamed, subscribed, its rights or its
   sort order changed),
@@ -98,7 +105,10 @@ token is the account counter. Three things land in `updated`:
 - a mailbox whose *neighbours* changed. A JMAP name and parent are read
   off the tree around a mailbox, so a level that appears or disappears
   renames everything under it without any of them being written. Those
-  children are reported too, and `updatedProperties` is then null.
+  children are reported too, and `updatedProperties` is then null,
+- a mailbox whose role may have come from or gone to another one, for the
+  same reason. When a `Mailbox/set` passes a role on, its `newState` stays
+  the old one, so that the next `/changes` tells the client.
 
 An entry that records a change without naming its mailbox — which
 happens only after a process died mid-write, or during an account
